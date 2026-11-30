@@ -21,6 +21,7 @@ import android.os.CombinedVibration;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.os.VibrationAttributes;
 import android.os.VibrationEffect;
 import android.os.Vibrator;
@@ -77,6 +78,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private static final short MAX_GAMEPADS = 16; // Limited by bits in activeGamepadMask
 
     private static final int BATTERY_RECHECK_INTERVAL_MS = 120 * 1000;
+
+    // Rumble effects are 60 second one-shots, so an unchanged rumble state is re-sent
+    // this often to keep it going
+    private static final int RUMBLE_REFRESH_INTERVAL_MS = 30 * 1000;
 
     private static final Map<Integer, Integer> ANDROID_TO_LI_BUTTON_MAP = Map.ofEntries(
             Map.entry(KeyEvent.KEYCODE_BUTTON_A, ControllerPacket.A_FLAG),
@@ -572,6 +577,12 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     applyRumbleTriggers(number, (short) 0, (short) 0);
                 }
                 else {
+                    for (int i = 0; i < inputDeviceContexts.size(); i++) {
+                        InputDeviceContext deviceContext = inputDeviceContexts.valueAt(i);
+                        if (deviceContext.controllerNumber == number) {
+                            deviceContext.lastSentRumbleState = -1;
+                        }
+                    }
                     if (l[0] != 0 || l[1] != 0) applyRumble(number, l[0], l[1]);
                     if (l[2] != 0 || l[3] != 0) applyRumbleTriggers(number, l[2], l[3]);
                 }
@@ -2584,6 +2595,28 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
     }
 
+    // Hosts send the same rumble state over and over, and each one would be a vibrate() call into
+    // system_server (on some Android 14 builds a collision inside InputReader restarts it). So the
+    // VibratorManager path sends only amplitudes that changed, plus a refresh before the 60 second
+    // effects run out. Silence (0) is always sent once, and a focus return forgets what was sent.
+    private static boolean shouldSendRumble(InputDeviceContext context) {
+        // The amplitudes as the vibrators see them (the top 8 bits of each motor)
+        long state = (((long) (context.lowFreqMotor >> 8) & 0xFF) << 24)
+                | (((context.highFreqMotor >> 8) & 0xFF) << 16)
+                | (((context.leftTriggerMotor >> 8) & 0xFF) << 8)
+                | ((context.rightTriggerMotor >> 8) & 0xFF);
+        long now = SystemClock.uptimeMillis();
+
+        if (state == context.lastSentRumbleState &&
+                (state == 0 || now - context.lastSentRumbleTimeMs < RUMBLE_REFRESH_INTERVAL_MS)) {
+            return false;
+        }
+
+        context.lastSentRumbleState = state;
+        context.lastSentRumbleTimeMs = now;
+        return true;
+    }
+
     public void handleRumble(short controllerNumber, short lowFreqMotor, short highFreqMotor) {
         synchronized (rumbleLock) {
             if (stopped) {
@@ -2634,7 +2667,10 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                 // Prefer the documented Android 12 rumble API which can handle dual vibrators on PS/Xbox controllers
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && deviceContext.vibratorManager != null) {
                     vibrated = true;
-                    if (deviceContext.quadVibrators) {
+                    if (!shouldSendRumble(deviceContext)) {
+                        // Already rumbling at these amplitudes
+                    }
+                    else if (deviceContext.quadVibrators) {
                         rumbleQuadVibrators(deviceContext.vibratorManager,
                                 deviceContext.lowFreqMotor, deviceContext.highFreqMotor,
                                 deviceContext.leftTriggerMotor, deviceContext.rightTriggerMotor);
@@ -2722,7 +2758,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
                     deviceContext.leftTriggerMotor = leftTrigger;
                     deviceContext.rightTriggerMotor = rightTrigger;
 
-                    if (deviceContext.quadVibrators) {
+                    if (deviceContext.quadVibrators && shouldSendRumble(deviceContext)) {
                         rumbleQuadVibrators(deviceContext.vibratorManager,
                                 deviceContext.lowFreqMotor, deviceContext.highFreqMotor,
                                 deviceContext.leftTriggerMotor, deviceContext.rightTriggerMotor);
@@ -3890,6 +3926,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public Vibrator vibrator;
         public boolean quadVibrators;
         public short lowFreqMotor, highFreqMotor;
+        // The motor amplitudes last sent to the vibratorManager (-1 = none yet), and when
+        public long lastSentRumbleState = -1;
+        public long lastSentRumbleTimeMs;
         public short leftTriggerMotor, rightTriggerMotor;
 
         public SensorManager sensorManager;
