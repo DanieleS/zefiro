@@ -143,6 +143,7 @@ import android.view.View.OnTouchListener;
 import android.view.ViewOutlineProvider;
 import android.view.ViewParent;
 import android.view.Window;
+import android.view.RoundedCorner;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
@@ -151,6 +152,7 @@ import android.widget.Toast;
 import android.widget.ImageButton;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.RequiresApi;
 import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -721,7 +723,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // cutout's band, which fills the window only while the window leaves that band out.
         // Centred in the whole screen, half the band it was made to avoid would fall under
         // the notch.
+        // Safe fit also runs under the cutout, and keeps the stream view clear of it, of the
+        // rounded corners and of the gesture strip by margins (keepStreamClearOfCorners).
         if (prefConfig.videoScaleMode == PreferenceConfiguration.ScaleMode.STRETCH
+                || prefConfig.videoScaleMode == PreferenceConfiguration.ScaleMode.SAFE_FIT
                 || !isCutoutFreeResolution(displayWidth, displayHeight)) {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                 getWindow().getAttributes().layoutInDisplayCutoutMode =
@@ -745,6 +750,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         streamContainer.setCommitTextEnabled(prefConfig.enableCommitText);
 
         rootView = streamContainer.getParent();
+
+        if (prefConfig.videoScaleMode == PreferenceConfiguration.ScaleMode.SAFE_FIT) {
+            keepStreamClearOfCorners(streamContainer);
+        }
 
         //串流画面 顶部居中显示
         if(prefConfig.alignDisplayTopCenter){
@@ -1601,7 +1610,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             }
 
             if (desiredOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+                setRequestedOrientation(landscapeOrientation());
             }
             else if (desiredOrientation == Configuration.ORIENTATION_PORTRAIT) {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
@@ -1614,11 +1623,21 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         else {
             // Lock to current orientation
             if (currentOrientation == Configuration.ORIENTATION_LANDSCAPE) {
-                setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+                setRequestedOrientation(landscapeOrientation());
             } else {
                 setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
             }
         }
+    }
+
+    /**
+     * The landscape the window asks for: the one the system rotation lock allows, or with
+     * "Landscape on either side" both, following the sensor even while rotation is locked.
+     */
+    private int landscapeOrientation() {
+        return prefConfig != null && prefConfig.landscapeEitherSide
+                ? ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE;
     }
 
     @Override
@@ -1720,7 +1739,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private PictureInPictureParams getPictureInPictureParams(boolean autoEnter) {
         View view;
         Rect hint;
-        if (prefConfig.videoScaleMode == PreferenceConfiguration.ScaleMode.FIT && streamContainer.getScaleX() == 1) {
+        if ((prefConfig.videoScaleMode == PreferenceConfiguration.ScaleMode.FIT
+                || prefConfig.videoScaleMode == PreferenceConfiguration.ScaleMode.SAFE_FIT) && streamContainer.getScaleX() == 1) {
             view = streamContainer;
         } else {
             view = (View)rootView;
@@ -2223,6 +2243,60 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             }
             return v.onApplyWindowInsets(insets);
         });
+    }
+
+    /**
+     * Safe fit: margins that keep the stream view clear of the display cutout, of rounded screen
+     * corners (reported from Android 12) and of the swipe-home strip, so the picture's corners
+     * stay on the lit panel. A corner of radius r takes r * (1 - 1/sqrt(2)) off each of its two
+     * edges for a rectangle's corner to sit on the arc.
+     */
+    private static void keepStreamClearOfCorners(View view) {
+        if (view.getLayoutParams() instanceof ViewGroup.MarginLayoutParams) {
+            view.setOnApplyWindowInsetsListener((v, insets) -> {
+                int left = 0, top = 0, right = 0, bottom = 0;
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                    DisplayCutout cutout = insets.getDisplayCutout();
+                    if (cutout != null) {
+                        left = cutout.getSafeInsetLeft();
+                        top = cutout.getSafeInsetTop();
+                        right = cutout.getSafeInsetRight();
+                        bottom = cutout.getSafeInsetBottom();
+                    }
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    android.graphics.Insets gestures = insets.getMandatorySystemGestureInsets();
+                    left = Math.max(left, gestures.left);
+                    top = Math.max(top, gestures.top);
+                    right = Math.max(right, gestures.right);
+                    bottom = Math.max(bottom, gestures.bottom);
+                }
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    int tl = cornerInset(insets, RoundedCorner.POSITION_TOP_LEFT);
+                    int tr = cornerInset(insets, RoundedCorner.POSITION_TOP_RIGHT);
+                    int br = cornerInset(insets, RoundedCorner.POSITION_BOTTOM_RIGHT);
+                    int bl = cornerInset(insets, RoundedCorner.POSITION_BOTTOM_LEFT);
+                    left = Math.max(left, Math.max(tl, bl));
+                    top = Math.max(top, Math.max(tl, tr));
+                    right = Math.max(right, Math.max(tr, br));
+                    bottom = Math.max(bottom, Math.max(bl, br));
+                }
+                ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) v.getLayoutParams();
+                if (lp.leftMargin != left || lp.topMargin != top
+                        || lp.rightMargin != right || lp.bottomMargin != bottom) {
+                    lp.setMargins(left, top, right, bottom);
+                    v.setLayoutParams(lp);
+                }
+                return v.onApplyWindowInsets(insets);
+            });
+            view.requestApplyInsets();
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
+    private static int cornerInset(WindowInsets insets, int position) {
+        RoundedCorner corner = insets.getRoundedCorner(position);
+        return corner == null ? 0 : (int) Math.ceil(corner.getRadius() * (1 - Math.sqrt(0.5)));
     }
 
     /**
@@ -6557,7 +6631,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_PORTRAIT);
         } else {
             currentOrientation = Configuration.ORIENTATION_LANDSCAPE;
-            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_USER_LANDSCAPE);
+            setRequestedOrientation(landscapeOrientation());
         }
     }
 
