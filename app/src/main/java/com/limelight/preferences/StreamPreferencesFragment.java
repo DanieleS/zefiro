@@ -45,6 +45,7 @@ import android.view.WindowInsets;
 import android.widget.EditText;
 import android.widget.Toast;
 
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.gson.Gson;
 import com.limelight.DebugInfoActivity;
 import com.limelight.BuildConfig;
@@ -461,6 +462,14 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat {
                     return true;
                 });
             }
+        }
+
+        Preference backup = findPreference("pref_backup");
+        if (backup != null) {
+            backup.setOnPreferenceClickListener(preference -> {
+                showBackupDialog();
+                return true;
+            });
         }
 
         Preference companion = findPreference("pref_companion_screen");
@@ -1228,6 +1237,117 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat {
     int READ_REQUEST_CODE = 1001;
     int READ_REQUEST_SPECIAL_CODE = 1002;
     int COCOON_FOLDER_REQUEST_CODE = 1003;
+    private static final int BACKUP_EXPORT_REQUEST_CODE = 1004;
+    private static final int BACKUP_IMPORT_REQUEST_CODE = 1005;
+
+    private void showBackupDialog() {
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.backup_title)
+                .setMessage(R.string.backup_dialog_message)
+                .setPositiveButton(R.string.backup_export, (dialog, which) -> {
+                    Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("application/json");
+                    intent.putExtra(Intent.EXTRA_TITLE, SettingsBackup.suggestedFileName());
+                    startActivityForResult(intent, BACKUP_EXPORT_REQUEST_CODE);
+                })
+                .setNeutralButton(R.string.backup_import, (dialog, which) -> {
+                    Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    // Some file managers don't tag .json files as JSON
+                    intent.setType("*/*");
+                    intent.putExtra(Intent.EXTRA_MIME_TYPES,
+                            new String[]{"application/json", "application/octet-stream", "text/plain"});
+                    startActivityForResult(intent, BACKUP_IMPORT_REQUEST_CODE);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void exportBackup(Uri uri) {
+        final Activity activity = requireActivity();
+        final Context appContext = activity.getApplicationContext();
+        new Thread(() -> {
+            String error = null;
+            try (java.io.OutputStream out = appContext.getContentResolver().openOutputStream(uri, "wt")) {
+                SettingsBackup.write(SettingsBackup.export(appContext), out);
+            } catch (Exception e) {
+                LimeLog.warning("Settings export failed: " + e);
+                error = String.valueOf(e.getMessage());
+            }
+            final String result = error;
+            activity.runOnUiThread(() -> Toast.makeText(appContext,
+                    result == null ? appContext.getString(R.string.backup_export_done)
+                            : appContext.getString(R.string.backup_export_failed, result),
+                    Toast.LENGTH_LONG).show());
+        }).start();
+    }
+
+    private void importBackup(Uri uri) {
+        final JSONObject backup;
+        final SettingsBackup.ImportPlan plan;
+        try (java.io.InputStream in = requireActivity().getContentResolver().openInputStream(uri)) {
+            backup = SettingsBackup.read(in);
+            plan = SettingsBackup.analyze(requireActivity(), backup);
+        } catch (Exception e) {
+            LimeLog.warning("Settings import failed: " + e);
+            Toast.makeText(getActivity(), getString(R.string.backup_import_failed, e.getMessage()),
+                    Toast.LENGTH_LONG).show();
+            return;
+        }
+
+        if (plan.hasUnsupported()) {
+            showUnsupportedWarning(backup, plan);
+        } else {
+            confirmImport(backup, plan);
+        }
+    }
+
+    /** Lists what this version can't import; the user can import the rest or cancel. */
+    private void showUnsupportedWarning(JSONObject backup, SettingsBackup.ImportPlan plan) {
+        StringBuilder message = new StringBuilder();
+        if (plan.isFromNewerVersion()) {
+            message.append(getString(R.string.backup_unsupported_newer,
+                    plan.appVersion != null ? plan.appVersion : "?")).append("\n\n");
+        }
+        message.append(getString(R.string.backup_unsupported_message)).append("\n");
+        for (String item : plan.unsupported) {
+            message.append("\n• ").append(item);
+        }
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.backup_unsupported_title)
+                .setMessage(message.toString())
+                .setPositiveButton(R.string.backup_import_rest, (d, w) -> confirmImport(backup, plan))
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
+
+    private void confirmImport(JSONObject backup, SettingsBackup.ImportPlan plan) {
+        String date = backup.optString("exportedAt", getString(R.string.backup_unknown_date));
+        new MaterialAlertDialogBuilder(requireActivity())
+                .setTitle(R.string.backup_import_confirm_title)
+                .setMessage(getString(R.string.backup_import_confirm, date))
+                .setPositiveButton(R.string.backup_import_button, (d, w) -> {
+                    Activity activity = requireActivity();
+                    try {
+                        SettingsBackup.restore(activity, backup, plan);
+                    } catch (Exception e) {
+                        LimeLog.warning("Settings import failed: " + e);
+                        Toast.makeText(activity, getString(R.string.backup_import_rolled_back, e.getMessage()),
+                                Toast.LENGTH_LONG).show();
+                        return;
+                    }
+                    // Restart so that every component reloads the imported settings
+                    Intent restart = activity.getPackageManager().getLaunchIntentForPackage(activity.getPackageName());
+                    if (restart != null) {
+                        restart.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TASK);
+                        activity.startActivity(restart);
+                    }
+                    Runtime.getRuntime().exit(0);
+                })
+                .setNegativeButton(android.R.string.cancel, null)
+                .show();
+    }
 
     private void setupCocoonSync() {
         final Preference folderPref = findPreference(CocoonSync.FOLDER_PREF_STRING);
@@ -1282,6 +1402,16 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat {
     @Override
     public void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+
+        if ((requestCode == BACKUP_EXPORT_REQUEST_CODE || requestCode == BACKUP_IMPORT_REQUEST_CODE)
+                && resultCode == Activity.RESULT_OK && data != null && data.getData() != null) {
+            if (requestCode == BACKUP_EXPORT_REQUEST_CODE) {
+                exportBackup(data.getData());
+            } else {
+                importBackup(data.getData());
+            }
+            return;
+        }
 
         if (requestCode == COCOON_FOLDER_REQUEST_CODE && resultCode == Activity.RESULT_OK &&
                 data != null && data.getData() != null) {

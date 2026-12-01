@@ -302,6 +302,11 @@ public class EditProfileActivity extends AppCompatActivity {
             if (_pref != null) {
                 _pref.setVisible(false);
             }
+            // The backup covers the stored settings, not the profile being edited
+            _pref = findPreference("pref_backup");
+            if (_pref != null) {
+                _pref.setVisible(false);
+            }
 
             // Highlight changed preferences
             java.util.Map<String, ?> patch = diff(
