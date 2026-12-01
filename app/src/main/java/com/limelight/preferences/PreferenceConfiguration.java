@@ -17,7 +17,8 @@ public class PreferenceConfiguration {
     public enum ScaleMode {
         FIT,
         FILL,
-        STRETCH
+        STRETCH,
+        SAFE_FIT
     }
 
     public enum FormatOption {
@@ -156,6 +157,7 @@ public class PreferenceConfiguration {
 
     //竖屏模式
     private static final String CHECKBOX_AUTO_ORIENTATION = "checkbox_auto_orientation";
+    private static final String CHECKBOX_LANDSCAPE_EITHER_SIDE = "checkbox_landscape_either_side";
     //屏幕特殊按键
     private static final String CHECKBOX_ENABLE_KEYBOARD = "checkbox_enable_keyboard";
 
@@ -369,6 +371,7 @@ public class PreferenceConfiguration {
     public boolean resumeWithoutConfirm;
     //竖屏模式
     public boolean autoOrientation;
+    public boolean landscapeEitherSide;
     //虚拟屏幕键盘按键
     public boolean enableKeyboard;
     //修复JoyCon十字键
@@ -713,6 +716,9 @@ public class PreferenceConfiguration {
         }
         else if (str.equals("stretch")) {
             return ScaleMode.STRETCH;
+        }
+        else if (str.equals("safe_fit")) {
+            return ScaleMode.SAFE_FIT;
         }
         else {
             // Should never get here
@@ -1077,6 +1083,7 @@ private static int getFramePacingValue(Context context) {
         config.enableBackMenu = prefs.getBoolean(CHECKBOX_ENABLE_QUIT_DIALOG,true);
         config.showOverlayZoomToggleButton = prefs.getBoolean(CHECKBOX_SHOW_OVERLAY_ZOOM_TOGGLE_BUTTON, DEFAULT_SHOW_OVERLAY_TOGGLE_BUTTON);
         config.autoOrientation = prefs.getBoolean(CHECKBOX_AUTO_ORIENTATION,false);
+        config.landscapeEitherSide = prefs.getBoolean(CHECKBOX_LANDSCAPE_EITHER_SIDE, false);
         config.autoInvertVideoResolution = prefs.getBoolean(AUTO_INVERT_VIDEO_RESOLUTION_PREF_STRING, DEFAULT_AUTO_INVERT_VIDEO_RESOLUTION);
         config.resolutionScaleFactor = prefs.getInt(RESOLUTION_SCALE_FACTOR_PREF_STRING, DEFAULT_RESOLUTION_SCALE_FACTOR);
 

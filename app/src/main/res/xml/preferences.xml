@@ -132,6 +132,13 @@
             app:iconSpaceReserved="false" />
 
         <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="checkbox_landscape_either_side"
+            android:summary="@string/summary_landscape_either_side"
+            android:title="@string/title_landscape_either_side"
+            app:iconSpaceReserved="false" />
+
+        <SwitchPreferenceCompat
             android:defaultValue="true"
             android:dependency="checkbox_auto_orientation"
             android:key="checkbox_auto_invert_video_resolution"

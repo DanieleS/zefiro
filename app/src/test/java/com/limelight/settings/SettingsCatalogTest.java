@@ -81,7 +81,8 @@ public class SettingsCatalogTest {
         // 151 with the hold-Guide-for-the-stream-menu delay.
         // 152 with the Intra Refresh switch.
         // 153 with the Frame Warp switch.
-        assertEquals(153, catalogue.size());
+        // 154 with the landscape-on-either-side switch.
+        assertEquals(154, catalogue.size());
     }
 
     @Test

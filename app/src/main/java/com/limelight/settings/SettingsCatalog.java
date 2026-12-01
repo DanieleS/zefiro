@@ -88,7 +88,7 @@ public final class SettingsCatalog {
                             "checkbox_vsync_target_present",
                             "checkbox_vrr_pacing", "list_vrr_pacing_mode"),
                     new Subgroup(R.string.settings_group_display,
-                            "checkbox_use_virtual_display", "checkbox_auto_orientation",
+                            "checkbox_use_virtual_display", "checkbox_auto_orientation", "checkbox_landscape_either_side",
                             "checkbox_auto_invert_video_resolution",
                             "checkbox_enable_view_top_center"),
                     new Subgroup(R.string.settings_group_scaling,

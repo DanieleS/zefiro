@@ -266,10 +266,11 @@
     <string name="title_checkbox_auto_invert_video_resolution">Auto Invert Resolution</string>
     <string name="summary_checkbox_auto_invert_video_resolution">Automatically invert the width and height of the video stream when in portrait mode.\nFor example: 1920x1080 will become 1080x1920.</string>
     <string name="title_video_scale_mode">Video Scale Mode</string>
-    <string name="summary_video_scale_mode">Select between Fit, Fill and Stretch</string>
+    <string name="summary_video_scale_mode">Select between Fit, Fill, Stretch and Safe fit (Fit, kept clear of the camera cutout, rounded corners and the gesture strip)</string>
     <string name="video_scale_mode_fit">Fit</string>
     <string name="video_scale_mode_fill">Fill</string>
     <string name="video_scale_mode_stretch">Stretch</string>
+    <string name="video_scale_mode_safe_fit">Safe fit</string>
 
     <string name="category_audio_settings">Audio Settings</string>
     <string name="title_audio_config_list">Surround sound configuration</string>
@@ -549,6 +550,8 @@
     <string name="dialog_custom_resolution">Set the resolution and exit the settings page to take effect!</string>
     <string name="summary_custom_resolution">Add a custom resolution, separated by x, strange resolutions may not work.\nFor example: 1920x1080\nIf it is a non-native resolution, it may not fill the notch area by default. If the aspect ratio is the same, you can manually set to stretch the screen to fill the full screen</string>
     <string name="title_custom_resolution">Custom Resolution</string>
+    <string name="title_landscape_either_side">Landscape on either side</string>
+    <string name="summary_landscape_either_side">Turn the stream over with the device between both landscapes, even when screen rotation is locked. Never turns to portrait.</string>
     <string name="title_auto_orientation">Auto Orientation</string>
     <string name="summary_auto_orientation">The streaming screen will be displayed according to the device\'s orientation when the stream begins.</string>
     <string name="title_import_special_button">Import Custom Keys</string>
