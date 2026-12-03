@@ -19,7 +19,8 @@ import java.util.List;
  *
  * <pre>
  *   Tiles    Keyboard · Gamepad (not on an external display) · Mouse▸ · Overlay
- *   List     Screenshot (capture tool on) · Bitrate▸ (live bitrate) · Resolution▸ · Special keys▸ · More▸
+ *   List     Screenshot (capture tool on) · Bitrate▸ (live bitrate) · Resolution▸ ·
+ *            Suspend / Resume game (host offers Quick Suspend) · Special keys▸ · More▸
  *   Danger   Disconnect · Quit game
  *
  *   Mouse▸         Mouse mode▸ (if allowed) · the gamepad's own options
@@ -128,6 +129,16 @@ public final class StreamActions {
         if (!caps.resolutions.isEmpty()) {
             main.add(resolutionEntry(caps));
         }
+        // Only for a host that offers Quick Suspend and says its game can be paused or is. Not
+        // withGameFocus: it must not hand the host input.
+        if (caps.quickSuspendState == QuickSuspendController.STATE_READY) {
+            main.add(StreamAction.of(Id.SUSPEND_GAME, Group.LIST)
+                    .label(R.string.quick_suspend_suspend).icon(R.drawable.ic_pause).build());
+        } else if (caps.quickSuspendState == QuickSuspendController.STATE_SUSPENDED
+                || caps.quickSuspendState == QuickSuspendController.STATE_RESUMING) {
+            main.add(StreamAction.of(Id.RESUME_GAME, Group.LIST)
+                    .label(R.string.quick_suspend_resume).icon(R.drawable.ic_resume).build());
+        }
         main.add(StreamAction.of(Id.SPECIAL_KEYS, Group.LIST)
                 .label(R.string.stream_action_special_keys)
                 .children(specialKeysPage(caps)).build());
@@ -185,7 +196,8 @@ public final class StreamActions {
         List<StreamAction> rest = new ArrayList<>();
         // The main page's tiles the sheet has no room for lead the More page, ahead of its own.
         for (StreamAction entry : main) {
-            if (entry.id == Id.GAMEPAD || entry.id == Id.MOUSE || entry.id == Id.RESOLUTION) {
+            if (entry.id == Id.GAMEPAD || entry.id == Id.MOUSE || entry.id == Id.RESOLUTION
+                    || entry.id == Id.SUSPEND_GAME || entry.id == Id.RESUME_GAME) {
                 rest.add(StreamAction.copyOf(entry, Group.MORE).build());
             }
         }

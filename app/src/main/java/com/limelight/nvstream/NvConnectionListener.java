@@ -29,4 +29,9 @@ public interface NvConnectionListener {
     // request. Frames of the old size may still arrive after it. Only called on hosts that
     // advertised MoonBridge.LI_FF_CLIENT_RESOLUTION_CHANGE.
     void resolutionChanged(int width, int height);
+
+    // The host reported the state of its game for Quick Suspend: the answer to a request (its id), or
+    // 0 for a change nobody here asked for. state and reason are the wire's own numbers (see
+    // QuickSuspendController). Only called when the host offered the feature.
+    void quickSuspendState(int requestId, int state, int reason, int count, long sinceMs);
 }

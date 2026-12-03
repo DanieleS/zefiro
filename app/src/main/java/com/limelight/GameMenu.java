@@ -133,6 +133,11 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
         captureRoute = captureTool.route(hostFeatureFlags());
         caps = capture(prefs);
 
+        // Where the host's game stands may have changed: ask, and rebuild the tree if the answer
+        // changes what is offered. Nothing is sent to a host that did not offer Quick Suspend.
+        game.setQuickSuspendRefresh(this::refreshQuickSuspend);
+        game.getQuickSuspend().onMenuOpened();
+
         ControlsSurface surface = surfaceOf(ControlsPlacement.surfaceFor(
                 dialogScreenContext == game, CompanionDisplayManager.isShowing()));
         activeSurface = surface;
@@ -183,6 +188,23 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
         }
     }
 
+    /**
+     * The host's Quick Suspend state changed what the tree offers: build it again on the page that
+     * is open, as when the controls move between surfaces. Does nothing while no controls are up.
+     */
+    private void refreshQuickSuspend() {
+        ControlsSurface surface = activeSurface;
+        if (surface == null || !surface.isOpen()) {
+            return;
+        }
+        StreamAction page = surface.shownPage();
+        if (page == null) {
+            return;
+        }
+        caps = capture(PreferenceConfiguration.readPreferences(game));
+        surface.openAt(StreamActions.build(caps), page.id);
+    }
+
     private ControlsSurface surfaceOf(ControlsPlacement.Surface place) {
         return place == ControlsPlacement.Surface.COMPANION ? companionSurface : mainSurface;
     }
@@ -204,6 +226,7 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
 
         StreamCapabilities.Builder b = StreamCapabilities.builder()
                 .captureEnabled(captureRoute != CaptureTool.Route.NONE)
+                .quickSuspendState(game.getQuickSuspend().shownState())
                 .locale(game.getResources().getConfiguration().locale)
                 .allowChangeMouseMode(game.allowChangeMouseMode)
                 .mouseModes(game.getMouseModes(), game.getMouseModeIndex())
@@ -322,6 +345,12 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
             case RESOLUTION_CHOICE:
                 game.chooseResolution(StreamResolutions.unpackWidth(action.arg),
                         StreamResolutions.unpackHeight(action.arg));
+                break;
+            case SUSPEND_GAME:
+                game.getQuickSuspend().suspend();
+                break;
+            case RESUME_GAME:
+                game.getQuickSuspend().resume();
                 break;
             case CLIPBOARD_UPLOAD:
                 game.sendClipboard(true);

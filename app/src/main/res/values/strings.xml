@@ -1068,6 +1068,23 @@
     <string name="stream_action_resolution">Resolution</string>
     <string name="stream_action_clipboard">Clipboard</string>
     <string name="stream_action_keys">Keys</string>
+    <!-- Quick Suspend: pause the game on the PC from the stream menu (hosts that offer it). -->
+    <string name="quick_suspend_suspend">Suspend game</string>
+    <string name="quick_suspend_resume">Resume game</string>
+    <string name="quick_suspend_toast_suspended">Game suspended</string>
+    <string name="quick_suspend_toast_resumed">Game resumed</string>
+    <string name="quick_suspend_no_answer">The PC did not answer</string>
+    <string name="quick_suspend_refused_disabled">Suspending is turned off for this game</string>
+    <string name="quick_suspend_refused_no_process">Nothing to suspend: the game has no process the host tracks</string>
+    <string name="quick_suspend_refused_anti_cheat">Not suspended: an anti-cheat is running on the PC</string>
+    <string name="quick_suspend_refused_protected">Not suspended: Windows protects the game\'s process</string>
+    <string name="quick_suspend_refused_denylisted">Not suspended: it would freeze a system process</string>
+    <string name="quick_suspend_refused_guests">Not suspended: other people are on this stream</string>
+    <string name="quick_suspend_refused_coop">Not suspended: a co-op session is running</string>
+    <string name="quick_suspend_refused_not_owner">Not suspended: only the device that started the game can do it</string>
+    <string name="quick_suspend_refused_busy">The host is busy starting or stopping the game</string>
+    <string name="quick_suspend_refused_no_game">No game is running</string>
+    <string name="quick_suspend_refused_failure">The host could not do it</string>
     <!-- The in-stream side panel's header and its edge handle. -->
     <string name="stream_controls_open">Open stream controls</string>
     <string name="stream_controls_back">Back</string>

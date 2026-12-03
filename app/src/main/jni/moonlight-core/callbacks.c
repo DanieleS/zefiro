@@ -56,6 +56,7 @@ static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
 static jmethodID BridgeClSetTextFocusMethod;
 static jmethodID BridgeClResolutionChangedMethod;
+static jmethodID BridgeClQuickSuspendStateMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 
@@ -122,6 +123,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClSetControllerLEDMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetControllerLED", "(SBBB)V");
     BridgeClSetTextFocusMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetTextFocus", "(B)V");
     BridgeClResolutionChangedMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClResolutionChanged", "(II)V");
+    BridgeClQuickSuspendStateMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClQuickSuspendState", "(IIIIJ)V");
 }
 
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -491,6 +493,18 @@ void BridgeClResolutionChanged(uint32_t width, uint32_t height) {
     }
 }
 
+void BridgeClQuickSuspendState(const LI_QUICK_SUSPEND_STATE* state) {
+    JNIEnv* env = GetThreadEnv();
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClQuickSuspendStateMethod,
+                                 (jint)state->requestId, (jint)state->state, (jint)state->reason,
+                                 (jint)state->suspendedCount, (jlong)state->suspendedSinceUnixMs);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
 void BridgeClLogMessage(const char* format, ...) {
     va_list va;
     va_start(va, format);
@@ -530,6 +544,7 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .setControllerLED = BridgeClSetControllerLED,
         .setTextFocus = BridgeClSetTextFocus,
         .resolutionChanged = BridgeClResolutionChanged,
+        .quickSuspendState = BridgeClQuickSuspendState,
 };
 
 static bool

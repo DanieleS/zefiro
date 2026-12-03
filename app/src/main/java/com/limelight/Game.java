@@ -75,6 +75,7 @@ import com.limelight.stream.ControlsInputRouter;
 import com.limelight.stream.ControlsSurface;
 import com.limelight.stream.EdgeHandleView;
 import com.limelight.stream.EdgeSwipe;
+import com.limelight.stream.QuickSuspendController;
 import com.limelight.stream.StreamCapabilities;
 import com.limelight.stream.StreamControlsPanel;
 import com.limelight.stream.StreamHud;
@@ -478,6 +479,50 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     }
 
     public GameMenuCallbacks gameMenuCallbacks;
+
+    // Quick Suspend: pausing the game on a host that offered it. The menu that opened last gives the
+    // refresh that builds its open tree again when the host's state changes.
+    private final Handler quickSuspendHandler = new Handler(Looper.getMainLooper());
+    private Runnable quickSuspendRefresh;
+    private final QuickSuspendController quickSuspend = new QuickSuspendController(
+            new QuickSuspendController.Link() {
+                @Override
+                public boolean negotiated() {
+                    return conn != null && conn.isQuickSuspendNegotiated();
+                }
+
+                @Override
+                public int send(int op) {
+                    return conn != null ? conn.sendQuickSuspendRequest(op) : -1;
+                }
+            },
+            new QuickSuspendController.Events() {
+                @Override
+                public void scheduleTimeout(int requestId, long delayMs) {
+                    quickSuspendHandler.postDelayed(() -> Game.this.quickSuspend.onTimeout(requestId), delayMs);
+                }
+
+                @Override
+                public void message(int res) {
+                    Toast.makeText(Game.this, res, Toast.LENGTH_SHORT).show();
+                }
+
+                @Override
+                public void stateChanged() {
+                    if (quickSuspendRefresh != null) {
+                        quickSuspendRefresh.run();
+                    }
+                }
+            });
+
+    public QuickSuspendController getQuickSuspend() {
+        return quickSuspend;
+    }
+
+    /** The menu that just opened, to be told when what it offers for Quick Suspend changes. */
+    public void setQuickSuspendRefresh(Runnable refresh) {
+        quickSuspendRefresh = refresh;
+    }
 
     public boolean isInputOnly = true;
     public boolean allowChangeMouseMode = true;
@@ -5516,6 +5561,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         runOnUiThread(new Runnable() {
             @Override
             public void run() {
+                // A new connection knows nothing of the host's game yet; the menu asks when it opens
+                quickSuspend.reset();
                 if (reconnected) {
                     reconnectAttemptInFlight = false;
                     if (!reconnecting) {
@@ -6199,6 +6246,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 resolutionSwitch.onHostResolution(width, height);
             }
         });
+    }
+
+    @Override
+    public void quickSuspendState(final int requestId, final int state, final int reason,
+                                  final int count, final long sinceMs) {
+        // Called on moonlight-common-c's callback thread; the controller lives on the main one
+        LimeLog.info("Quick Suspend: request " + requestId + " state " + state + " reason " + reason);
+        runOnUiThread(() -> quickSuspend.onState(requestId, state, reason));
     }
 
     @Override

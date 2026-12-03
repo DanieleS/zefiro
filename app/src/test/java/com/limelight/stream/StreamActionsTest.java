@@ -448,6 +448,53 @@ public class StreamActionsTest {
                 idsOf(page(StreamActions.compact(full), Id.CLIPBOARD).children, Group.MORE));
     }
 
+    // --- Quick Suspend ---
+
+    private static Set<Id> quickSuspendIds(int state) {
+        Set<Id> ids = ids(StreamActions.build(everything().quickSuspendState(state).build()));
+        ids.retainAll(EnumSet.of(Id.SUSPEND_GAME, Id.RESUME_GAME));
+        return ids;
+    }
+
+    @Test
+    public void quickSuspendHasNoEntryUnlessTheHostSaysTheGameCanBePaused() {
+        // The default: the host did not offer it
+        assertEquals(EnumSet.noneOf(Id.class), quickSuspendIds(QuickSuspendController.STATE_NONE));
+        assertEquals(EnumSet.noneOf(Id.class), quickSuspendIds(QuickSuspendController.STATE_UNAVAILABLE));
+        assertEquals(EnumSet.noneOf(Id.class), quickSuspendIds(QuickSuspendController.STATE_REFUSED));
+        assertEquals(EnumSet.noneOf(Id.class), quickSuspendIds(99));
+        Set<Id> byDefault = ids(StreamActions.build(everything().build()));
+        assertFalse(byDefault.contains(Id.SUSPEND_GAME));
+        assertFalse(byDefault.contains(Id.RESUME_GAME));
+    }
+
+    @Test
+    public void aReadyGameOffersSuspendAndAFrozenOneOffersResume() {
+        assertEquals(EnumSet.of(Id.SUSPEND_GAME), quickSuspendIds(QuickSuspendController.STATE_READY));
+        assertEquals(EnumSet.of(Id.RESUME_GAME), quickSuspendIds(QuickSuspendController.STATE_SUSPENDED));
+        // Resuming stays retryable
+        assertEquals(EnumSet.of(Id.RESUME_GAME), quickSuspendIds(QuickSuspendController.STATE_RESUMING));
+    }
+
+    @Test
+    public void quickSuspendIsALeafThatDoesNotWaitForTheGame() {
+        StreamAction suspend = StreamActions.build(
+                everything().quickSuspendState(QuickSuspendController.STATE_READY).build())
+                .find(Id.SUSPEND_GAME);
+        assertNotNull(suspend);
+        assertFalse(suspend.isPage());
+        assertFalse(suspend.withGameFocus);
+        assertEquals(R.string.quick_suspend_suspend, suspend.labelRes);
+    }
+
+    @Test
+    public void theThorSheetKeepsQuickSuspendOnTheMorePage() {
+        StreamAction sheet = StreamActions.compact(StreamActions.build(
+                everything().quickSuspendState(QuickSuspendController.STATE_SUSPENDED).build()));
+        assertTrue(idsOf(sheet.find(Id.MORE).children, Group.MORE).contains(Id.RESUME_GAME));
+        assertEquals(8, idsOf(sheet.children, Group.TILE).size());
+    }
+
     @Test
     public void theThorSheetLeavesOutWhatTheStreamCannotDo() {
         StreamAction sheet = StreamActions.compact(StreamActions.build(nothing().build()));

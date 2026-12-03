@@ -30,7 +30,7 @@ import java.util.List;
  *
  * <pre>
  *   ROOT ─┬─ tiles    KEYBOARD  GAMEPAD  MOUSE▸  OVERLAY
- *         ├─ list     SCREENSHOT  BITRATE▸  RESOLUTION▸  SPECIAL_KEYS▸  MORE▸
+ *         ├─ list     SCREENSHOT  BITRATE▸  RESOLUTION▸  SUSPEND/RESUME_GAME  SPECIAL_KEYS▸  MORE▸
  *         └─ danger   DISCONNECT  QUIT
  * </pre>
  */
@@ -56,6 +56,7 @@ public final class StreamAction {
         SCREENSHOT,
         BITRATE, BITRATE_ADAPTIVE, BITRATE_CHOICE,
         RESOLUTION, RESOLUTION_CHOICE,
+        SUSPEND_GAME, RESUME_GAME,
         SPECIAL_KEYS, SPECIAL_KEY,
         MORE,
         CLIPBOARD, CLIPBOARD_UPLOAD, CLIPBOARD_FETCH,

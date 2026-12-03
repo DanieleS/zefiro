@@ -33,6 +33,21 @@ Java_com_limelight_nvstream_jni_MoonBridge_sendCaptureAction(JNIEnv *env, jclass
     return LiSendCaptureAction((uint8_t) action);
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_isQuickSuspendNegotiated(JNIEnv *env, jclass clazz) {
+    return LiIsQuickSuspendNegotiated() ? JNI_TRUE : JNI_FALSE;
+}
+
+// The request id (>= 1) the answer will carry, or a negative error: LI_ERR_UNSUPPORTED when the host
+// did not offer Quick Suspend, -1 when the request could not be sent.
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendQuickSuspendRequest(JNIEnv *env, jclass clazz,
+                                                                   jint op) {
+    uint32_t requestId = 0;
+    int err = LiSendQuickSuspendRequest((uint8_t) op, &requestId);
+    return err == 0 ? (jint) requestId : (err < 0 ? err : -1);
+}
+
 JNIEXPORT jint JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_requestResolutionChange(JNIEnv *env, jclass clazz,
                                                                    jint width, jint height) {

@@ -101,6 +101,12 @@ public final class StreamCapabilities {
 
     public final boolean captureEnabled;
 
+    /**
+     * What the host last said of its game for Quick Suspend ({@link QuickSuspendController}'s
+     * states); {@link QuickSuspendController#STATE_NONE} when the host does not offer it.
+     */
+    public final int quickSuspendState;
+
     /** The sizes the stream can be changed to; empty when it cannot (no Resolution entry then). */
     @NonNull
     public final List<ResolutionChoice> resolutions;
@@ -145,6 +151,7 @@ public final class StreamCapabilities {
 
     private StreamCapabilities(Builder b) {
         captureEnabled = b.captureEnabled;
+        quickSuspendState = b.quickSuspendState;
         resolutions = Collections.unmodifiableList(new ArrayList<>(b.resolutions));
         liveBitrate = b.liveBitrate;
         bitrateAdaptive = b.bitrateAdaptive;
@@ -216,6 +223,7 @@ public final class StreamCapabilities {
 
     public static final class Builder {
         private boolean captureEnabled;
+        private int quickSuspendState = QuickSuspendController.STATE_NONE;
         private List<ResolutionChoice> resolutions = Collections.emptyList();
         private boolean liveBitrate;
         private boolean bitrateAdaptive;
@@ -244,6 +252,12 @@ public final class StreamCapabilities {
 
         public Builder captureEnabled(boolean v) {
             captureEnabled = v;
+            return this;
+        }
+
+        /** The host's Quick Suspend state; the entry follows it (none for an unknown one). */
+        public Builder quickSuspendState(int v) {
+            quickSuspendState = v;
             return this;
         }
 

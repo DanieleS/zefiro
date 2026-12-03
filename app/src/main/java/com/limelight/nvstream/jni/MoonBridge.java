@@ -353,6 +353,12 @@ public class MoonBridge {
         }
     }
 
+    public static void bridgeClQuickSuspendState(int requestId, int state, int reason, int count, long sinceMs) {
+        if (connectionListener != null) {
+            connectionListener.quickSuspendState(requestId, state, reason, count, sinceMs);
+        }
+    }
+
     public static void bridgeClRumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
         if (connectionListener != null) {
             connectionListener.rumbleTriggers(controllerNumber, leftTrigger, rightTrigger);
@@ -415,6 +421,19 @@ public class MoonBridge {
     // Asks the host to carry out a capture action (LI_CAPTURE_*). Returns LI_ERR_UNSUPPORTED
     // unless the host advertised LI_FF_CAPTURE_ACTIONS, 0 on success and -1 if it wasn't sent.
     public static native int sendCaptureAction(int action);
+
+    // Quick Suspend (see Limelight.h): whether the host offered it in its RTSP DESCRIBE, so the stream
+    // menu may show Suspend/Resume at all.
+    public static native boolean isQuickSuspendNegotiated();
+
+    // Asks the host for the game's state (QUICK_SUSPEND_OP_QUERY), to suspend it or to resume it.
+    // Returns the request id (>= 1) the answer, see quickSuspendState(), will carry, or a negative
+    // error: LI_ERR_UNSUPPORTED when not negotiated, -1 when not sent.
+    public static native int sendQuickSuspendRequest(int op);
+
+    public static final int QUICK_SUSPEND_OP_QUERY   = 1;
+    public static final int QUICK_SUSPEND_OP_SUSPEND = 2;
+    public static final int QUICK_SUSPEND_OP_RESUME  = 3;
 
     // Asks the host to change the stream resolution without ending it. 0 means sent, not applied:
     // only a frame of the new size (see resolutionChanged()) shows it was. -1 invalid size, -2
