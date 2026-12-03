@@ -353,6 +353,17 @@ public class MoonBridge {
         }
     }
 
+    public static void bridgeClLaunchCurtain(int version, int phase, int flags, int promptKind,
+                                             int sequence, int elapsedMs,
+                                             byte[] launcher, byte[] title, byte[] reason) {
+        if (connectionListener != null) {
+            connectionListener.launchCurtain(version, phase, flags, promptKind, sequence & 0xFFFFFFFFL,
+                    elapsedMs & 0xFFFFFFFFL, new String(launcher, java.nio.charset.StandardCharsets.UTF_8),
+                    new String(title, java.nio.charset.StandardCharsets.UTF_8),
+                    new String(reason, java.nio.charset.StandardCharsets.UTF_8));
+        }
+    }
+
     public static void bridgeClRumbleTriggers(short controllerNumber, short leftTrigger, short rightTrigger) {
         if (connectionListener != null) {
             connectionListener.rumbleTriggers(controllerNumber, leftTrigger, rightTrigger);
@@ -404,7 +415,15 @@ public class MoonBridge {
                                               boolean enableTextFocusHints,
                                               int videoFecMode, int videoFecPercentage,
                                               int packed444Modes,
-                                              int frameWarp, int frameWarpController);
+                                              int frameWarp, int frameWarpController,
+                                              boolean launchCurtain);
+
+    /**
+     * True when this launch asked for the launch curtain and the host offered it in its RTSP DESCRIBE
+     * (0x5548). Valid once the connection started; when it is false after a launch that asked for it,
+     * the curtain is to be lifted at once.
+     */
+    public static native boolean isLaunchCurtainNegotiated();
 
     public static native void stopConnection();
 

@@ -29,4 +29,11 @@ public interface NvConnectionListener {
     // request. Frames of the old size may still arrive after it. Only called on hosts that
     // advertised MoonBridge.LI_FF_CLIENT_RESOLUTION_CHANGE.
     void resolutionChanged(int width, int height);
+
+    // The host's launch curtain state (0x5548), in order, heartbeats included. The newest sequence
+    // wins and a lifting phase (5..8) is final whatever its sequence. Only called when
+    // MoonBridge.isLaunchCurtainNegotiated().
+    default void launchCurtain(int version, int phase, int flags, int promptKind, long sequence,
+                               long elapsedMs, String launcher, String title, String reason) {
+    }
 }

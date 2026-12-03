@@ -41,6 +41,7 @@ public class StreamConfiguration {
     private int clientRoaming;
     private boolean enableTextFocusHints;
     private boolean frameWarp;
+    private boolean launchCurtain;
     private int frameWarpController = MoonBridge.FRAME_WARP_NO_CONTROLLER;
 
     public static class Builder {
@@ -198,6 +199,11 @@ public class StreamConfiguration {
         // Show the camera turn the host has not drawn yet (Frame Warp), tracking the right stick of
         // the given input stream controller (0-15, or MoonBridge.FRAME_WARP_NO_CONTROLLER for mouse
         // only). Only takes effect with a host that advertises it.
+        public StreamConfiguration.Builder setLaunchCurtain(boolean asked) {
+            config.launchCurtain = asked;
+            return this;
+        }
+
         public StreamConfiguration.Builder setFrameWarp(boolean enabled, int controller) {
             config.frameWarp = enabled;
             config.frameWarpController = controller;
@@ -354,6 +360,11 @@ public class StreamConfiguration {
 
     public int getClientRoaming() {
         return clientRoaming;
+    }
+
+    /** Whether this launch asked the host for the launch curtain (rlLaunchCurtain=1 on /launch). */
+    public boolean getLaunchCurtain() {
+        return launchCurtain;
     }
 
     public boolean getFrameWarp() {
