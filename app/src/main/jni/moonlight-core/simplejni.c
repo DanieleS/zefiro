@@ -276,6 +276,11 @@ Java_com_limelight_nvstream_jni_MoonBridge_getClientRoamingCount(JNIEnv *env, jc
     return (jint) LiGetClientRoamingCount();
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_isLaunchCurtainNegotiated(JNIEnv *env, jclass clazz) {
+    return LiIsLaunchCurtainNegotiated() ? JNI_TRUE : JNI_FALSE;
+}
+
 // Frame Warp (see Limelight.h). The shift reaches Java as the library works it out and the lens
 // terms are derived there (FrameWarpLens), where they can be tested.
 static volatile float lastFrameWarpShiftX, lastFrameWarpShiftY;

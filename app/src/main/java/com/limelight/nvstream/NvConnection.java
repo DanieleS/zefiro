@@ -674,7 +674,8 @@ public class NvConnection {
                             context.streamConfig.getVideoFecMode(),
                             context.streamConfig.getVideoFecPercentage(),
                             packed444Modes,
-                            frameWarp, context.streamConfig.getFrameWarpController());
+                            frameWarp, context.streamConfig.getFrameWarpController(),
+                            context.streamConfig.getLaunchCurtain());
                     if (ret != 0) {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their

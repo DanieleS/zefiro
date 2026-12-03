@@ -56,6 +56,7 @@ static jmethodID BridgeClSetMotionEventStateMethod;
 static jmethodID BridgeClSetControllerLEDMethod;
 static jmethodID BridgeClSetTextFocusMethod;
 static jmethodID BridgeClResolutionChangedMethod;
+static jmethodID BridgeClLaunchCurtainMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 
@@ -122,6 +123,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClSetControllerLEDMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetControllerLED", "(SBBB)V");
     BridgeClSetTextFocusMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetTextFocus", "(B)V");
     BridgeClResolutionChangedMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClResolutionChanged", "(II)V");
+    BridgeClLaunchCurtainMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClLaunchCurtain", "(IIIIII[B[B[B)V");
 }
 
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -491,6 +493,38 @@ void BridgeClResolutionChanged(uint32_t width, uint32_t height) {
     }
 }
 
+static jbyteArray NewByteArrayFromText(JNIEnv* env, const char* text) {
+    jsize length = (jsize)strlen(text);
+    jbyteArray array = (*env)->NewByteArray(env, length);
+    if (array != NULL && length > 0) {
+        (*env)->SetByteArrayRegion(env, array, 0, length, (const jbyte*)text);
+    }
+    return array;
+}
+
+// The texts go over as raw UTF-8 bytes: NewStringUTF() only takes modified UTF-8 and CheckJNI
+// aborts on a four byte sequence, so Java decodes them.
+void BridgeClLaunchCurtain(const LI_LAUNCH_CURTAIN_STATE* state) {
+    JNIEnv* env = GetThreadEnv();
+    jbyteArray launcher = NewByteArrayFromText(env, state->launcher);
+    jbyteArray title = NewByteArrayFromText(env, state->title);
+    jbyteArray reason = NewByteArrayFromText(env, state->reason);
+
+    if (launcher != NULL && title != NULL && reason != NULL) {
+        (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClLaunchCurtainMethod,
+                                     (jint)state->version, (jint)state->phase, (jint)state->flags,
+                                     (jint)state->promptKind, (jint)state->sequence, (jint)state->elapsedMs,
+                                     launcher, title, reason);
+    }
+    if (launcher != NULL) (*env)->DeleteLocalRef(env, launcher);
+    if (title != NULL) (*env)->DeleteLocalRef(env, title);
+    if (reason != NULL) (*env)->DeleteLocalRef(env, reason);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
 void BridgeClLogMessage(const char* format, ...) {
     va_list va;
     va_start(va, format);
@@ -530,6 +564,7 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .setControllerLED = BridgeClSetControllerLED,
         .setTextFocus = BridgeClSetTextFocus,
         .resolutionChanged = BridgeClResolutionChanged,
+        .launchCurtain = BridgeClLaunchCurtain,
 };
 
 static bool
@@ -602,7 +637,8 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
                                                            jboolean enableTextFocusHints,
                                                            jint videoFecMode, jint videoFecPercentage,
                                                            jint packed444Modes,
-                                                           jint frameWarp, jint frameWarpController) {
+                                                           jint frameWarp, jint frameWarpController,
+                                                           jboolean launchCurtain) {
     SERVER_INFORMATION serverInfo = {
             .address = (*env)->GetStringUTFChars(env, address, 0),
             .serverInfoAppVersion = (*env)->GetStringUTFChars(env, appVersion, 0),
@@ -632,6 +668,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_startConnection(JNIEnv *env, jclass c
             .packed444Modes = packed444Modes,
             .frameWarp = frameWarp,
             .frameWarpController = frameWarpController,
+            .launchCurtain = launchCurtain != JNI_FALSE,
             // The renderers draw the lens, and take a HUD mask of up to 256 cells across
             .frameWarpFlags = frameWarp != 0 ? LI_FRAME_WARP_FLAG_LENS : 0,
             .frameWarpMaskMaxWidth = frameWarp != 0 ? 256 : 0
