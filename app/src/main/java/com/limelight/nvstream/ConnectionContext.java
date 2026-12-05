@@ -26,6 +26,11 @@ public class ConnectionContext {
     // /serverinfo's FrameWarpVersion, 0 when the host does not offer Frame Warp
     public int frameWarpVersion;
 
+    // /serverinfo's LaunchCurtainVersion is 1 or more: the host can hold the connecting screen
+    public boolean serverLaunchCurtainSupported;
+    // This start sends rlLaunchCurtain=1 on /launch (see NvConnection.launchNotRunningApp())
+    public boolean launchCurtainAsked;
+
     // /serverinfo's ClientLuminanceSupported: the host takes the screen's luminance on /launch
     public boolean serverClientLuminanceSupported;
     // The display the stream is shown on, and the user's manual HDR peak in nits (0 for none),

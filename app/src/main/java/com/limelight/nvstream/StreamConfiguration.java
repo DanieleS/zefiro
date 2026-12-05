@@ -362,7 +362,10 @@ public class StreamConfiguration {
         return clientRoaming;
     }
 
-    /** Whether this launch asked the host for the launch curtain (rlLaunchCurtain=1 on /launch). */
+    /**
+     * Whether the client can hold its connecting screen over the stream. The launch asks the host for
+     * it (rlLaunchCurtain=1 on /launch) only when the host also announced it.
+     */
     public boolean getLaunchCurtain() {
         return launchCurtain;
     }
