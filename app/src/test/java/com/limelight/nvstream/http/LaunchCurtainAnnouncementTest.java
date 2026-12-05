@@ -7,9 +7,15 @@ import static org.junit.Assert.assertTrue;
 import com.limelight.nvstream.ConnectionContext;
 
 import org.junit.Test;
+import org.junit.runner.RunWith;
+import org.robolectric.RobolectricTestRunner;
+import org.robolectric.annotation.Config;
 
 // /serverinfo's LaunchCurtainVersion and the rlLaunchCurtain launch parameter: asked only of a host
 // that announced it, on /launch and never on /resume.
+// Robolectric for Android's XmlPullParser.
+@Config(sdk = {33})
+@RunWith(RobolectricTestRunner.class)
 public class LaunchCurtainAnnouncementTest {
 
     private static boolean supported(String body) throws Exception {
