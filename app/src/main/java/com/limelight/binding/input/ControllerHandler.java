@@ -126,6 +126,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private final NvConnection conn;
     private final Activity activityContext;
     private final double stickDeadzone;
+    private final float stickOuterDeadzone;
     private final float triggerDeadzone;
     private final InputDeviceContext defaultContext = new InputDeviceContext();
     private final GameGestures gestures;
@@ -218,6 +219,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         }
 
         this.stickDeadzone = (double)deadzonePercentage / 100.0;
+        this.stickOuterDeadzone = prefConfig.stickOuterDeadzonePercentage / 100f;
         this.triggerDeadzone = prefConfig.triggerDeadzonePercentage / 100f;
 
         // Initialize the default context for events with no device
@@ -2074,6 +2076,25 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         return value <= deadzone ? 0 : value;
     }
 
+    /**
+     * Outer dead zone: magnitudes up to {@code 1 - outerDeadzone} scale linearly to {@code [0, 1]}, so a
+     * stick that never reaches its physical rim still gives full deflection. Direction is preserved.
+     * Applied after the inner dead zone; 0 (the default) leaves the stick untouched.
+     */
+    static void applyStickOuterDeadzone(Vector2d stickVector, float outerDeadzone) {
+        float outer = Math.max(0f, Math.min(0.5f, outerDeadzone));
+        if (outer <= 0f) {
+            return;
+        }
+        double magnitude = stickVector.getMagnitude();
+        if (magnitude <= 0) {
+            return;
+        }
+        double scale = Math.min(1.0, magnitude / (1.0 - outer)) / magnitude;
+        stickVector.setX((float) (stickVector.getX() * scale));
+        stickVector.setY((float) (stickVector.getY() * scale));
+    }
+
     private void handleDeadZone(Vector2d stickVector, float deadzoneRadius) {
         if (deadzoneRadius > 0) {
             // We're not normalizing here because we let the computer handle the deadzones.
@@ -2108,6 +2129,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             Vector2d leftStickVector = populateCachedVector(lsX, lsY);
 
             handleDeadZone(leftStickVector, context.leftStickDeadzoneRadius);
+            applyStickOuterDeadzone(leftStickVector, stickOuterDeadzone);
 
             context.leftStickX = (short) (leftStickVector.getX() * 0x7FFE);
             context.leftStickY = (short) (-leftStickVector.getY() * 0x7FFE);
@@ -2117,6 +2139,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             Vector2d rightStickVector = populateCachedVector(rsX, rsY);
 
             handleDeadZone(rightStickVector, context.rightStickDeadzoneRadius);
+            applyStickOuterDeadzone(rightStickVector, stickOuterDeadzone);
 
             context.rightStickX = (short) (rightStickVector.getX() * 0x7FFE);
             context.rightStickY = (short) (-rightStickVector.getY() * 0x7FFE);
@@ -3723,6 +3746,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         Vector2d leftStickVector = populateCachedVector(leftStickX, leftStickY);
 
         handleDeadZone(leftStickVector, context.leftStickDeadzoneRadius);
+        applyStickOuterDeadzone(leftStickVector, stickOuterDeadzone);
 
         // Read now: the right stick reuses the same cached vector. Positive is right and down.
         float navStickX = leftStickVector.getX();
@@ -3734,6 +3758,7 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         Vector2d rightStickVector = populateCachedVector(rightStickX, rightStickY);
 
         handleDeadZone(rightStickVector, context.rightStickDeadzoneRadius);
+        applyStickOuterDeadzone(rightStickVector, stickOuterDeadzone);
 
         context.rightStickX = (short) (rightStickVector.getX() * 0x7FFE);
         context.rightStickY = (short) (-rightStickVector.getY() * 0x7FFE);
