@@ -66,6 +66,8 @@ public class PreferenceConfiguration {
     private static final String ADAPTIVE_BITRATE_PREF_STRING = "checkbox_adaptive_bitrate";
     private static final String ADAPTIVE_BITRATE_MODE_PREF_STRING = "list_adaptive_bitrate_mode";
     private static final String DEADZONE_PREF_STRING = "seekbar_deadzone";
+    static final String STICK_OUTER_DEADZONE_PREF_STRING = "seekbar_stick_outer_deadzone";
+    public static final int DEFAULT_STICK_OUTER_DEADZONE = 0, MAX_STICK_OUTER_DEADZONE = 50;
     static final String TRIGGER_DEADZONE_PREF_STRING = "seekbar_trigger_deadzone";
     public static final int DEFAULT_TRIGGER_DEADZONE = 2, MAX_TRIGGER_DEADZONE = 30;
     private static final String OSC_OPACITY_PREF_STRING = "seekbar_osc_opacity";
@@ -300,6 +302,7 @@ public class PreferenceConfiguration {
     public FormatOption videoFormat;
     public int framePacingWarpFactor = 0;
     public int deadzonePercentage;
+    public int stickOuterDeadzonePercentage = DEFAULT_STICK_OUTER_DEADZONE;
     public int triggerDeadzonePercentage = DEFAULT_TRIGGER_DEADZONE;
     public int oscOpacity;
     public int oscKeyboardOpacity;
@@ -997,6 +1000,8 @@ private static int getFramePacingValue(Context context) {
         config.analogStickForScrolling = getAnalogStickForScrollingValue(context);
 
         config.deadzonePercentage = prefs.getInt(DEADZONE_PREF_STRING, DEFAULT_DEADZONE);
+        config.stickOuterDeadzonePercentage = Math.max(0, Math.min(MAX_STICK_OUTER_DEADZONE,
+                prefs.getInt(STICK_OUTER_DEADZONE_PREF_STRING, DEFAULT_STICK_OUTER_DEADZONE)));
         config.triggerDeadzonePercentage = Math.max(0, Math.min(MAX_TRIGGER_DEADZONE,
                 prefs.getInt(TRIGGER_DEADZONE_PREF_STRING, DEFAULT_TRIGGER_DEADZONE)));
 

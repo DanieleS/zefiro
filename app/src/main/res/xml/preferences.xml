@@ -366,6 +366,15 @@
             app:iconSpaceReserved="false"
             seekbar:min="-20" />
         <com.limelight.preferences.SeekBarPreference
+            android:defaultValue="0"
+            android:key="seekbar_stick_outer_deadzone"
+            android:max="50"
+            android:summary="@string/summary_seekbar_stick_outer_deadzone"
+            android:text="@string/suffix_seekbar_deadzone"
+            android:title="@string/title_seekbar_stick_outer_deadzone"
+            app:iconSpaceReserved="false"
+            seekbar:min="0" />
+        <com.limelight.preferences.SeekBarPreference
             android:defaultValue="2"
             android:key="seekbar_trigger_deadzone"
             android:max="30"

@@ -82,7 +82,8 @@ public class SettingsCatalogTest {
         // 152 with the Intra Refresh switch.
         // 153 with the Frame Warp switch.
         // 154 with the landscape-on-either-side switch.
-        assertEquals(154, catalogue.size());
+        // 155 with the stick outer deadzone.
+        assertEquals(155, catalogue.size());
     }
 
     @Test
