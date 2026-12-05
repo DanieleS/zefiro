@@ -713,6 +713,23 @@ public class NvHTTP {
         return parseFrameWarpVersion(serverInfo);
     }
 
+    /** Whether the host offers the launch curtain, from /serverinfo's LaunchCurtainVersion (1 or more). */
+    public boolean getLaunchCurtainSupported(String serverInfo) throws XmlPullParserException, IOException {
+        return parseLaunchCurtainSupported(serverInfo);
+    }
+
+    static boolean parseLaunchCurtainSupported(String serverInfo) throws XmlPullParserException, IOException {
+        String value = getXmlString(serverInfo, "LaunchCurtainVersion", false);
+        if (value == null) {
+            return false;
+        }
+        try {
+            return Integer.parseInt(value.trim()) >= 1;
+        } catch (NumberFormatException e) {
+            return false;
+        }
+    }
+
     /** Whether the host takes the screen's HDR luminance on /launch and /resume. */
     public boolean getClientLuminanceSupported(String serverInfo) throws XmlPullParserException, IOException {
         return "1".equals(getXmlString(serverInfo, "ClientLuminanceSupported", false));
@@ -1151,6 +1168,11 @@ public class NvHTTP {
         return new String(hexChars);
     }
     
+    /** The launch curtain is asked for on /launch only, never on /resume. */
+    static String launchCurtainQuery(String verb, ConnectionContext context) {
+        return verb.equals("launch") && context.launchCurtainAsked ? "&rlLaunchCurtain=1" : "";
+    }
+
     public boolean launchApp(ConnectionContext context, String verb, String appUUID, int appId, boolean enableHdr) throws IOException, XmlPullParserException {
         // Using an FPS value over 60 causes SOPS to default to 720p60,
         // so force it to 0 to ensure the correct resolution is set. We
@@ -1211,6 +1233,7 @@ public class NvHTTP {
             "&remoteControllersBitmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcmap=" + context.streamConfig.getAttachedGamepadMask() +
             "&gcpersist="+(context.streamConfig.getPersistGamepadsAfterDisconnect() ? 1 : 0) +
+            launchCurtainQuery(verb, context) +
             MoonBridge.getLaunchUrlQueryParameters());
         if ((verb.equals("launch") && !getXmlString(xmlStr, "gamesession", true).equals("0") ||
                 (verb.equals("resume") && !getXmlString(xmlStr, "resume", true).equals("0")))) {
