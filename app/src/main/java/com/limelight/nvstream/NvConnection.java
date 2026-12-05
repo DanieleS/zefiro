@@ -354,6 +354,7 @@ public class NvConnection {
         context.serverCodecModeSupport = (int)h.getServerCodecModeSupport(serverInfo);
         context.serverClientLuminanceSupported = h.getClientLuminanceSupported(serverInfo);
         context.frameWarpVersion = h.getFrameWarpVersion(serverInfo);
+        context.serverLaunchCurtainSupported = h.getLaunchCurtainSupported(serverInfo);
 
         // A PyroWave host gets no HDR request: PyroWave streams are 8-bit SDR here
         context.supportedVideoFormats = PyroWaveSupport.formatsForHost(
@@ -527,6 +528,11 @@ public class NvConnection {
             throwIfStartAborted();
             launchState = LAUNCH_SENT;
         }
+        // Only a normal game stream on a host that announced it asks for the launch curtain
+        context.launchCurtainAsked = context.streamConfig.getLaunchCurtain()
+                && context.serverLaunchCurtainSupported
+                && !context.reconnectAttempt
+                && !context.streamConfig.getApp().isRemoteInput();
         boolean launched;
         try {
             launched = h.launchApp(context, "launch", context.streamConfig.getApp().getAppUUID(), context.streamConfig.getApp().getAppId(), context.negotiatedHdr);
@@ -675,7 +681,7 @@ public class NvConnection {
                             context.streamConfig.getVideoFecPercentage(),
                             packed444Modes,
                             frameWarp, context.streamConfig.getFrameWarpController(),
-                            context.streamConfig.getLaunchCurtain());
+                            context.launchCurtainAsked);
                     if (ret != 0) {
                         // LiStartConnection() failed, so the caller is not expected
                         // to stop the connection themselves. We need to release their

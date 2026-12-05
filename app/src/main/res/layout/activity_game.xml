@@ -169,6 +169,48 @@
                     tools:text="Taverna" />
             </LinearLayout>
 
+            <!-- The launch curtain's card: a launcher or Windows wants the player. Gone otherwise. -->
+            <LinearLayout
+                android:id="@+id/connectionAttention"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:layout_marginStart="@dimen/connection_gutter"
+                android:layout_marginEnd="@dimen/connection_gutter"
+                android:background="@drawable/connection_chip_bg"
+                android:orientation="vertical"
+                android:paddingStart="20dp"
+                android:paddingTop="14dp"
+                android:paddingEnd="20dp"
+                android:paddingBottom="14dp"
+                android:visibility="gone">
+
+                <TextView
+                    android:id="@+id/connectionAttentionLine"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:textColor="@color/content_primary"
+                    android:textSize="18sp" />
+
+                <TextView
+                    android:id="@+id/connectionAttentionTitle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:ellipsize="end"
+                    android:maxLines="2"
+                    android:textColor="@color/content_secondary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:text="@string/launch_curtain_hint"
+                    android:textColor="@color/content_muted"
+                    android:textSize="13sp" />
+            </LinearLayout>
+
             <!-- The foot. Cancel sits at the bottom right and the cover row beside it, aligned on
                  their bottoms; in a narrow window the row goes above Cancel instead (in code). -->
             <RelativeLayout
@@ -180,20 +222,43 @@
                 android:paddingEnd="@dimen/connection_gutter"
                 android:paddingBottom="@dimen/connection_gutter">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/connectionCancel"
-                    style="@style/Widget.Zefiro.GhostButton"
+                <!-- Cancel, with "Show PC screen" before it while a launch curtain holds the
+                     scene over the running stream (gone otherwise). -->
+                <LinearLayout
+                    android:id="@+id/connectionActions"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
                     android:layout_alignParentEnd="true"
                     android:layout_alignParentBottom="true"
                     android:layout_marginStart="16dp"
-                    android:ellipsize="end"
-                    android:maxLines="1"
-                    android:nextFocusUp="@id/connectionCancel"
-                    android:nextFocusDown="@id/connectionCancel"
-                    android:nextFocusLeft="@id/connectionCancel"
-                    android:nextFocusRight="@id/connectionCancel"
-                    android:text="@string/cancel"
-                    app:iconPadding="8dp" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/connectionShowScreen"
+                        style="@style/Widget.Zefiro.PrimaryButton"
+                        android:layout_marginEnd="12dp"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:nextFocusUp="@id/connectionShowScreen"
+                        android:nextFocusDown="@id/connectionShowScreen"
+                        android:nextFocusLeft="@id/connectionShowScreen"
+                        android:nextFocusRight="@id/connectionCancel"
+                        android:text="@string/launch_curtain_show_screen"
+                        android:visibility="gone" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/connectionCancel"
+                        style="@style/Widget.Zefiro.GhostButton"
+                        android:ellipsize="end"
+                        android:maxLines="1"
+                        android:nextFocusUp="@id/connectionCancel"
+                        android:nextFocusDown="@id/connectionCancel"
+                        android:nextFocusLeft="@id/connectionShowScreen"
+                        android:nextFocusRight="@id/connectionCancel"
+                        android:text="@string/cancel"
+                        app:iconPadding="8dp" />
+                </LinearLayout>
 
                 <!-- The cover, rounded as a tile; the game's name stands in without one. -->
                 <FrameLayout
@@ -230,7 +295,7 @@
                     android:layout_height="wrap_content"
                     android:layout_alignBottom="@id/connectionCoverFrame"
                     android:layout_marginStart="@dimen/connection_gap"
-                    android:layout_toStartOf="@id/connectionCancel"
+                    android:layout_toStartOf="@id/connectionActions"
                     android:layout_toEndOf="@id/connectionCoverFrame"
                     android:orientation="vertical">
 

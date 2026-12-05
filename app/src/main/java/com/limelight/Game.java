@@ -71,6 +71,7 @@ import com.limelight.profiles.ProfilesManager;
 import com.limelight.ui.ConnectionOverlay;
 import com.limelight.ui.ExternalControllerView;
 import com.limelight.ui.GameGestures;
+import com.limelight.ui.LaunchCurtainController;
 import com.limelight.stream.ControlsInputRouter;
 import com.limelight.stream.ControlsSurface;
 import com.limelight.stream.EdgeHandleView;
@@ -287,6 +288,16 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
      * Written on the main thread, read on any.
      */
     private volatile boolean controlsOpenForPads;
+    /**
+     * The launch curtain (see LaunchCurtainController): the connection scene stays over the running
+     * stream until the host says the game's window is in front. Nothing reaches the host while it
+     * is down. Held and down are the same state; down is the volatile copy the pads' threads read.
+     */
+    private LaunchCurtainController launchCurtain;
+    private boolean launchCurtainHeld;
+    private volatile boolean launchCurtainDown;
+    private final Handler launchCurtainHandler = new Handler(Looper.getMainLooper());
+    private final Runnable launchCurtainWatchdog = this::onLaunchCurtainDue;
     // Carries those pads' navs to the main thread.
     private final Handler padNavHandler = new Handler(Looper.getMainLooper());
     /**
@@ -1162,6 +1173,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 // one to connect, which takes number 0.
                 .setFrameWarp(prefConfig.frameWarp && !NvApp.isRemoteInputUuid(appUUID),
                         (gamepadMask & 0xFFFF) != 0 ? Integer.numberOfTrailingZeros(gamepadMask & 0xFFFF) : 0)
+                // The scene can be held over the stream; the launch asks the host for it only when
+                // the host announces it, and never in input-only mode
+                .setLaunchCurtain(!NvApp.isRemoteInputUuid(appUUID))
                 .build();
         streamConfig = config;
 
@@ -2063,7 +2077,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public boolean isControlsOpen() {
-        return controlsOpenForPads;
+        // The launch curtain keeps the pads from the host the same way the controls do: what they
+        // hold is kept, unsent, and onControlsNav only acts on a menu that is open
+        return controlsOpenForPads || launchCurtainDown;
     }
 
     @Override
@@ -2155,7 +2171,11 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // there is nothing to tell them.
         displayedFailureDialog = true;
         if (conn != null) {
-            conn.giveUpStart();
+            // Under the launch curtain the connection is already up: there is no start to cut
+            // short, and onStop stops it. The game this launch started is quit just the same.
+            if (!launchCurtainHeld) {
+                conn.giveUpStart();
+            }
             quitLaunchOnStop = true;
         }
         finish();
@@ -2630,6 +2650,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // "This session" with it.
         // Only this screen's own: a next game's stream screen may already have registered its own.
         CompanionDisplayManager.clearLaunchCancelListener(launchCancel);
+        launchCurtainHandler.removeCallbacks(launchCurtainWatchdog);
+        launchCurtainHeld = false;
+        launchCurtainDown = false;
         if (connectionOverlay != null) {
             connectionOverlay.dismiss();
             connectionOverlay = null;
@@ -3068,6 +3091,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             return true;
         }
 
+        if (launchCurtainDown && !ControllerHandler.isGameControllerDevice(event.getDevice())) {
+            return swallowKeyUnderCurtain(event);
+        }
+
         // Pass-through virtual navigation keys
         if ((event.getFlags() & KeyEvent.FLAG_VIRTUAL_HARD_KEY) != 0) {
             return false;
@@ -3192,6 +3219,19 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         return true;
     }
 
+    /**
+     * A key that is not a pad's, under the launch curtain: none of it reaches the host. A mouse's
+     * right button (it arrives as Back) is taken, so it does not leave the screen; every other key
+     * is left to the system, which keeps the volume keys. A held key's release is not replayed.
+     *
+     * @return whether the key was taken
+     */
+    private static boolean swallowKeyUnderCurtain(KeyEvent event) {
+        int source = event.getSource();
+        return event.getKeyCode() == KeyEvent.KEYCODE_BACK
+                && (source == InputDevice.SOURCE_MOUSE || source == InputDevice.SOURCE_MOUSE_RELATIVE);
+    }
+
     @Override
     public boolean onKeyUp(int keyCode, KeyEvent event) {
         return handleKeyUp(event) || super.onKeyUp(keyCode, event);
@@ -3208,6 +3248,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // cancelled, or the stream went live in between): the host never saw it go down.
         if (connectionSceneKeys.remove(event.getKeyCode())) {
             return true;
+        }
+
+        if (launchCurtainDown && !ControllerHandler.isGameControllerDevice(event.getDevice())) {
+            return swallowKeyUnderCurtain(event);
         }
 
         // Pass-through virtual navigation keys
@@ -3298,8 +3342,8 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         // Nothing reaches the host while the controls are open, typed text included: a soft
         // keyboard left up under the panel must not type into the game. The text is dropped,
-        // not held, the same as a key press into the controls.
-        if (isHostInputBlocked()) {
+        // not held, the same as a key press into the controls. Nor under the launch curtain.
+        if (isHostInputBlocked() || launchCurtainDown) {
             return true;
         }
 
@@ -3897,7 +3941,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         // touchpad. Over the phone the side panel's scrim and its own handler take them first;
         // under the companion panel's menu or the external display's sheet the stream is
         // uncovered, and they get here.
-        else if (isHostInputBlocked()) {
+        else if (isHostInputBlocked() || launchCurtainDown) {
             return true;
         }
         else if ((deviceSources & InputDevice.SOURCE_CLASS_JOYSTICK) != 0 && controllerHandler.tryHandleTouchpadEvent(event)) {
@@ -4661,6 +4705,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     @Override
     public void stageStarting(final String stage) {
         runOnUiThread(() -> {
+            if (launchCurtain == null) {
+                // The first stage is the start of the launch: the curtain's 60 s count from here
+                launchCurtain = new LaunchCurtainController(SystemClock.uptimeMillis());
+            }
             if (connectionOverlay != null) {
                 connectionOverlay.onStage(stage);
             }
@@ -5370,7 +5418,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     return;
                 }
 
-                // A network drop with auto-reconnect on keeps the stream screen as it is
+                // A network drop with auto-reconnect on keeps the stream screen as it is, and a
+                // held launch curtain does not outlive the connection it covered
+                abandonLaunchCurtain();
                 if (maybeStartReconnect(errorCode)) {
                     return;
                 }
@@ -5396,6 +5446,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
         // Ungrab input
         setInputGrabState(false);
+
+        // A stream that ends takes a held launch curtain with it, whichever way on from here
+        abandonLaunchCurtain();
 
         // If the stream dropped before it ever went live, the scene is still up.
         if (connectionOverlay != null) {
@@ -5539,7 +5592,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     return;
                 }
 
-                if (connectionOverlay != null) {
+                // The launch curtain keeps the scene over the stream, which runs underneath, until the
+                // host says the game's window is in front. Only for the launch that asked for it and
+                // a host that offered it; any other start shows the stream at once, as it always did.
+                final boolean holdCurtain = !reconnected && connectionOverlay != null
+                        && beginLaunchCurtain();
+                if (connectionOverlay != null && !holdCurtain) {
                     connectionOverlay.onConnected();
                     connectionOverlay = null;
                 }
@@ -5571,12 +5629,15 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 // when the spinner gets displayed. On Android Q, even now
                 // is too early to capture. We will delay a second to allow
                 // the spinner to dismiss before capturing.
-                timerHandler.postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        setInputGrabState(true);
-                    }
-                }, 500);
+                // (Under the launch curtain, when it lifts.)
+                if (!holdCurtain) {
+                    timerHandler.postDelayed(new Runnable() {
+                        @Override
+                        public void run() {
+                            setInputGrabState(true);
+                        }
+                    }, 500);
+                }
 
                 // Keep the display on
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -5596,14 +5657,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                     timerHandler.postDelayed(backgroundPing, 1000);
                 }
 
-                // The companion is showing a stream now, whether or not the panel is up to see it.
-                CompanionState.getInstance().enterStreaming();
-                // What its stats header and strip name: the game, the PC, the codec the host and
-                // the decoder settled on, and how long it has been going.
-                CompanionState.getInstance().setStreamSession(new CompanionState.StreamSession(
-                        appName, pcName, companionCodecLabel(decoderRenderer != null
-                                ? decoderRenderer.getActiveVideoFormat() : 0),
-                        streamStartUptimeMs));
+                // The companion panel keeps showing "launching" under the launch curtain
+                if (!holdCurtain) {
+                    enterCompanionStreaming();
+                }
 
                 startTelemetry();
 
@@ -5623,7 +5680,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
                 // Open this game's companion app on the second screen, if one was assigned. A
                 // reconnect brings back the same stream, so it is already open.
-                if (!reconnected) {
+                if (!reconnected && !holdCurtain) {
                     maybeAutoLaunchCompanionApp();
                 }
             }
@@ -5650,6 +5707,213 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             // This may be null if launched from the "Resume Session" PC context menu item
             shortcutHelper.reportGameLaunched(computer, app);
         }
+    }
+
+    // --- Launch curtain (control message 0x5548) ---
+    //
+    // The connection scene stays over the stream, which runs underneath, until the host says the
+    // game's window is in front (rules: LaunchCurtainController). Everything that must not happen
+    // under it waits for the lift: the input grab, the companion panel's "streaming" state, the
+    // companion app. Nothing reaches the host meanwhile (launchCurtainDown, asked by every input
+    // path). A host that did not offer it never gets here: the scene goes at once.
+
+    /** The host's state frame, in order, heartbeats included; from the native thread. */
+    @Override
+    public void launchCurtain(int version, int phase, int flags, int promptKind, long sequence,
+                              long elapsedMs, String launcher, String title, String reason) {
+        runOnUiThread(() -> {
+            LaunchCurtainController curtain = launchCurtain;
+            if (curtain == null || !curtain.isDown()) {
+                return;
+            }
+            LaunchCurtainController.Lift lift = curtain.heard(SystemClock.uptimeMillis(), phase,
+                    promptKind, sequence, launcher, title, reason);
+            if (lift != null) {
+                onLaunchCurtainLifted(curtain);
+            } else if (launchCurtainHeld) {
+                applyLaunchCurtainView(curtain);
+            }
+        });
+    }
+
+    /**
+     * The stream is up: decide whether the scene stays. UI thread.
+     *
+     * @return whether the curtain holds the scene
+     */
+    private boolean beginLaunchCurtain() {
+        LaunchCurtainController curtain = launchCurtain;
+        if (curtain == null) {
+            return false;
+        }
+        // Not negotiated: the launch did not ask, or the host did not offer it for this stream
+        curtain.offered(MoonBridge.isLaunchCurtainNegotiated());
+        curtain.picture(SystemClock.uptimeMillis());
+        if (!curtain.isDown()) {
+            // It lifted before the stream was up (a frame heard first): the notice still applies
+            showLaunchCurtainNotice(curtain);
+            return false;
+        }
+        launchCurtainHeld = true;
+        launchCurtainDown = true;
+        applyLaunchCurtainView(curtain);
+        return true;
+    }
+
+    private void applyLaunchCurtainView(LaunchCurtainController curtain) {
+        LaunchCurtainController.View view = curtain.view();
+        if (connectionOverlay != null) {
+            CharSequence line = null;
+            if (view.attention != null) {
+                line = view.launcher != null
+                        ? getString(attentionLineRes(view.attention), view.launcher)
+                        : getString(attentionLineRes(view.attention));
+            }
+            connectionOverlay.showCurtain(view.stage != null ? getString(stageWordRes(view.stage)) : null,
+                    line, view.windowTitle, view.dismissible ? this::showPcScreen : null);
+        }
+        scheduleLaunchCurtainWatchdog(curtain);
+    }
+
+    private void scheduleLaunchCurtainWatchdog(LaunchCurtainController curtain) {
+        launchCurtainHandler.removeCallbacks(launchCurtainWatchdog);
+        long due = curtain.dueMs();
+        if (due >= 0) {
+            launchCurtainHandler.postDelayed(launchCurtainWatchdog,
+                    Math.max(0, due - SystemClock.uptimeMillis()));
+        }
+    }
+
+    // The host went quiet, or the launch passed its limit
+    private void onLaunchCurtainDue() {
+        LaunchCurtainController curtain = launchCurtain;
+        if (curtain == null || !launchCurtainHeld) {
+            return;
+        }
+        if (curtain.tick(SystemClock.uptimeMillis()) != null) {
+            onLaunchCurtainLifted(curtain);
+        } else {
+            scheduleLaunchCurtainWatchdog(curtain);
+        }
+    }
+
+    // Show PC screen: lifts here at once; the host is not told (it has no call for it)
+    private void showPcScreen() {
+        LaunchCurtainController curtain = launchCurtain;
+        if (curtain != null && launchCurtainHeld && curtain.dismiss() != null) {
+            onLaunchCurtainLifted(curtain);
+        }
+    }
+
+    /** The curtain lifted: the scene fades and the stream is the player's. UI thread. */
+    private void onLaunchCurtainLifted(LaunchCurtainController curtain) {
+        launchCurtainHandler.removeCallbacks(launchCurtainWatchdog);
+        if (!launchCurtainHeld) {
+            return;
+        }
+        launchCurtainHeld = false;
+        launchCurtainDown = false;
+        showLaunchCurtainNotice(curtain);
+        if (isFinishing()) {
+            // Cancelled meanwhile: the scene goes with the screen
+            return;
+        }
+        if (connectionOverlay != null) {
+            connectionOverlay.onConnected();
+            connectionOverlay = null;
+        }
+        // What the pads held under the curtain is theirs again; a key or button held now is not
+        // replayed: its press never reached the host
+        if (controllerHandler != null) {
+            controllerHandler.resendPads();
+        }
+        timerHandler.postDelayed(() -> setInputGrabState(true), 500);
+        enterCompanionStreaming();
+        maybeAutoLaunchCompanionApp();
+    }
+
+    /** The short notice for a curtain that lifted before the game was in front. */
+    private void showLaunchCurtainNotice(LaunchCurtainController curtain) {
+        LaunchCurtainController.Lift how = curtain.lifted();
+        if (how == null) {
+            return;
+        }
+        String text;
+        switch (how) {
+            case TIMED_OUT:
+            case QUIET:
+                text = getString(R.string.launch_curtain_still_starting);
+                break;
+            case FAILED:
+                text = getString(R.string.launch_curtain_failed);
+                break;
+            default:
+                return;
+        }
+        if (!curtain.reason().isEmpty()) {
+            text = text + " " + curtain.reason();
+        }
+        Toast.makeText(this, text, Toast.LENGTH_LONG).show();
+    }
+
+    /**
+     * The stream took the screen: the stream is gone, or the connection is replaced, so the
+     * curtain goes with it. UI thread.
+     */
+    private void abandonLaunchCurtain() {
+        launchCurtainHandler.removeCallbacks(launchCurtainWatchdog);
+        if (!launchCurtainHeld) {
+            return;
+        }
+        launchCurtainHeld = false;
+        launchCurtainDown = false;
+        if (connectionOverlay != null) {
+            connectionOverlay.dismiss();
+            connectionOverlay = null;
+        }
+    }
+
+    private static int stageWordRes(LaunchCurtainController.Stage stage) {
+        switch (stage) {
+            case PREPARING:
+                return R.string.launch_curtain_preparing;
+            case STARTING:
+                return R.string.launch_curtain_starting;
+            case OPENING:
+                return R.string.launch_curtain_opening;
+            default:
+                return R.string.launch_curtain_focusing;
+        }
+    }
+
+    private static int attentionLineRes(LaunchCurtainController.Line line) {
+        switch (line) {
+            case UPDATING:
+                return R.string.launch_curtain_updating;
+            case UPDATING_ANY:
+                return R.string.launch_curtain_updating_any;
+            case SIGN_IN:
+                return R.string.launch_curtain_sign_in;
+            case SIGN_IN_ANY:
+                return R.string.launch_curtain_sign_in_any;
+            case WAITING:
+                return R.string.launch_curtain_waiting;
+            case WAITING_ANY:
+                return R.string.launch_curtain_waiting_any;
+            default:
+                return R.string.launch_curtain_uac;
+        }
+    }
+
+    // The companion is showing a stream now, whether or not the panel is up to see it.
+    private void enterCompanionStreaming() {
+        CompanionState.getInstance().enterStreaming();
+        // What its stats header and strip name: the game, the PC, the codec the host and
+        // the decoder settled on, and how long it has been going.
+        CompanionState.getInstance().setStreamSession(new CompanionState.StreamSession(
+                appName, pcName, companionCodecLabel(decoderRenderer != null
+                        ? decoderRenderer.getActiveVideoFormat() : 0),
+                streamStartUptimeMs));
     }
 
     // Whether a companion app can be opened for this game right now (feature on, second screen
@@ -6406,9 +6670,14 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     // buttons are kept in heldSideMouseButtons, the keys in heldHostKeys), and a second release
     // does no harm.
 
+    // Controls open over the stream, or the launch curtain down: nothing new goes to the host.
+    private boolean isSideInputBlocked() {
+        return controlsOpenForPads || launchCurtainDown;
+    }
+
     @Override
     public void mouseMove(int deltaX, int deltaY) {
-        if (controlsOpenForPads) {
+        if (isSideInputBlocked()) {
             return;
         }
         conn.sendMouseMove((short) deltaX, (short) deltaY);
@@ -6416,7 +6685,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void mouseButtonEvent(int buttonId, boolean down) {
-        if (down && controlsOpenForPads) {
+        if (down && isSideInputBlocked()) {
             return;
         }
         byte buttonIndex;
@@ -6446,7 +6715,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         synchronized (sideInputLock) {
             if (down) {
                 // Checked again under the lock: the open may have let go of the buttons since
-                if (controlsOpenForPads) {
+                if (isSideInputBlocked()) {
                     return;
                 }
                 conn.sendMouseButtonDown(buttonIndex);
@@ -6461,7 +6730,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void mouseVScroll(byte amount) {
-        if (controlsOpenForPads) {
+        if (isSideInputBlocked()) {
             return;
         }
         conn.sendMouseScroll(amount);
@@ -6469,7 +6738,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void mouseHScroll(byte amount) {
-        if (controlsOpenForPads) {
+        if (isSideInputBlocked()) {
             return;
         }
         conn.sendMouseHScroll(amount);
@@ -6477,7 +6746,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     @Override
     public void keyboardEvent(boolean buttonDown, short keyCode) {
-        if (buttonDown && controlsOpenForPads) {
+        if (buttonDown && isSideInputBlocked()) {
             return;
         }
         short keyMap = keyboardTranslator.translate(keyCode, 0, -1);
@@ -6490,7 +6759,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             if (buttonDown) {
                 synchronized (sideInputLock) {
                     // Checked again under the lock: the open may have let go of the keys since
-                    if (controlsOpenForPads) {
+                    if (isSideInputBlocked()) {
                         return;
                     }
                     conn.sendKeyboardInput(keyMap, KeyboardPacket.KEY_DOWN, getModifierState(), (byte)0);
@@ -6929,7 +7198,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
 
     /** Whether a soft keyboard's text must be kept from the host: some controls are open. */
     private boolean isControlsTextBlocked() {
-        return isHostInputBlocked();
+        return isHostInputBlocked() || launchCurtainDown;
     }
 
     /**

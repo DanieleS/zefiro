@@ -141,6 +141,10 @@ public class ConnectionOverlay {
     private final View pulse;
     private final View column;
     private final MaterialButton cancel;
+    private final MaterialButton showScreen;
+    private final View attentionCard;
+    private final TextView attentionLine;
+    private final TextView attentionTitle;
     private final ProgressBar progress;
     @Nullable
     private final View focusAfter;
@@ -153,6 +157,9 @@ public class ConnectionOverlay {
     private boolean dismissed = false;
     // Set once the stream is live or the scene is gone: Cancel no longer cancels anything.
     private boolean released = false;
+    // A launch curtain holds the scene over the running stream (see showCurtain): A presses
+    // Show PC screen, when it is offered, instead of Cancel.
+    private boolean curtain = false;
     // Whether the backdrop is the game's background art, which the cover never replaces.
     private boolean backdropIsBackground;
     // What the companion panel draws; null until the game is known.
@@ -195,6 +202,10 @@ public class ConnectionOverlay {
         this.pulse = overlayRoot.findViewById(R.id.connectionPulse);
         this.column = overlayRoot.findViewById(R.id.connectionColumn);
         this.cancel = overlayRoot.findViewById(R.id.connectionCancel);
+        this.showScreen = overlayRoot.findViewById(R.id.connectionShowScreen);
+        this.attentionCard = overlayRoot.findViewById(R.id.connectionAttention);
+        this.attentionLine = overlayRoot.findViewById(R.id.connectionAttentionLine);
+        this.attentionTitle = overlayRoot.findViewById(R.id.connectionAttentionTitle);
         this.progress = overlayRoot.findViewById(R.id.connectionProgress);
 
         cancel.setOnClickListener(v -> {
@@ -371,6 +382,8 @@ public class ConnectionOverlay {
      * once, so a confirm key pressed during the fade reaches the game rather than leave it.
      */
     public void onConnected() {
+        attentionCard.setVisibility(View.GONE);
+        showScreen.setVisibility(View.GONE);
         applyPhase(Phase.READY);
         releaseCancel();
         root.animate()
@@ -379,6 +392,50 @@ public class ConnectionOverlay {
                 .setDuration(260)
                 .withEndAction(this::dismiss)
                 .start();
+    }
+
+    /**
+     * The launch curtain over the running stream, on the main thread: the stage word of the game's
+     * start (null keeps the word shown), the card while a launcher or Windows wants the player
+     * (null line for none) with the waiting window's title, and Show PC screen while
+     * {@code onShowScreen} is not null. Cancel stays as it is.
+     */
+    public void showCurtain(@Nullable CharSequence stageWord, @Nullable CharSequence attention,
+                            @Nullable CharSequence windowTitle, @Nullable Runnable onShowScreen) {
+        if (dismissed || released) {
+            return;
+        }
+        curtain = true;
+        if (stageWord != null) {
+            phaseText.setText(stageWord);
+            if (launch != null) {
+                pushLaunch(launch.withStep(stepOf(phase), stageWord.toString()));
+            }
+        }
+        boolean newCard = attention != null && attentionCard.getVisibility() != View.VISIBLE;
+        attentionCard.setVisibility(attention == null ? View.GONE : View.VISIBLE);
+        if (attention != null) {
+            attentionLine.setText(attention);
+            boolean hasTitle = !TextUtils.isEmpty(windowTitle);
+            attentionTitle.setText(hasTitle ? windowTitle : "");
+            attentionTitle.setVisibility(hasTitle ? View.VISIBLE : View.GONE);
+        }
+        boolean wasOffered = showScreen.getVisibility() == View.VISIBLE;
+        showScreen.setVisibility(onShowScreen == null ? View.GONE : View.VISIBLE);
+        showScreen.setOnClickListener(onShowScreen == null ? null : v -> {
+            if (!released) {
+                onShowScreen.run();
+            }
+        });
+        // Offered, a pad's or remote's A lands on it (and Cancel stays one step to the right);
+        // taken once the card asks the player to act, or when it first appears.
+        if (onShowScreen != null && (newCard || !wasOffered)) {
+            showScreen.post(() -> {
+                if (!released && showScreen.getVisibility() == View.VISIBLE) {
+                    showScreen.requestFocus();
+                }
+            });
+        }
     }
 
     public boolean isShowing() {
@@ -406,10 +463,19 @@ public class ConnectionOverlay {
         CompanionState.getInstance().leaveLaunching(startUptimeMs);
     }
 
-    /** Press Cancel, for a confirm key from a pad or keyboard, whether or not it holds focus. */
+    /**
+     * A confirm key from a pad or keyboard, whether or not anything holds focus: it presses
+     * Cancel. Under a launch curtain it presses Show PC screen once that is offered, and nothing
+     * before: a stray A must never give the launch up.
+     */
     public void activate() {
-        if (!released) {
+        if (released) {
+            return;
+        }
+        if (!curtain) {
             cancel.performClick();
+        } else if (showScreen.getVisibility() == View.VISIBLE) {
+            showScreen.performClick();
         }
     }
 
@@ -453,7 +519,7 @@ public class ConnectionOverlay {
         RelativeLayout.LayoutParams columnLp = (RelativeLayout.LayoutParams) column.getLayoutParams();
         if (narrow) {
             frameLp.removeRule(RelativeLayout.ALIGN_PARENT_BOTTOM);
-            frameLp.addRule(RelativeLayout.ABOVE, R.id.connectionCancel);
+            frameLp.addRule(RelativeLayout.ABOVE, R.id.connectionActions);
             frameLp.bottomMargin = res.getDimensionPixelSize(R.dimen.connection_gap);
             columnLp.removeRule(RelativeLayout.START_OF);
             columnLp.removeRule(RelativeLayout.LEFT_OF);
@@ -464,7 +530,7 @@ public class ConnectionOverlay {
             frameLp.bottomMargin = 0;
             columnLp.removeRule(RelativeLayout.ALIGN_PARENT_END);
             columnLp.removeRule(RelativeLayout.ALIGN_PARENT_RIGHT);
-            columnLp.addRule(RelativeLayout.START_OF, R.id.connectionCancel);
+            columnLp.addRule(RelativeLayout.START_OF, R.id.connectionActions);
         }
         coverFrame.setLayoutParams(frameLp);
         column.setLayoutParams(columnLp);
@@ -669,9 +735,11 @@ public class ConnectionOverlay {
             return;
         }
         released = true;
-        boolean hadFocus = cancel.hasFocus();
+        boolean hadFocus = cancel.hasFocus() || showScreen.hasFocus();
         cancel.setClickable(false);
         cancel.setFocusable(false);
+        showScreen.setClickable(false);
+        showScreen.setFocusable(false);
         if (hadFocus && focusAfter != null) {
             focusAfter.requestFocus();
         }
