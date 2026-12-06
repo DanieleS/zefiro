@@ -1497,6 +1497,9 @@ private:
     bool decodeFrame(const PendingFrame& frame)
     {
         std::string error;
+        // With capture timing negotiated the host's frame header is 16 bytes, not 8, which
+        // shifts where a full packet's payload ends
+        m_Geometry.frameHeaderBytes = LiIsCaptureTimingEnabled() ? 16 : 8;
         if (!PyroWaveFraming::parse(frame.data.data(), frame.data.size(), frame.segments,
                                     frame.criticalPackets, m_Geometry, m_Parsed, error)) {
             logDrop(error);

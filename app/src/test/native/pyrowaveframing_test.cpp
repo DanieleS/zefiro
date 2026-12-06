@@ -70,12 +70,12 @@ struct PackedFrame {
     std::vector<Segment> segments;
 };
 
-PackedFrame packFrame(uint32_t blocks, size_t packetPayload = 1376)
+PackedFrame packFrame(uint32_t blocks, size_t packetPayload = 1376, size_t frameHeaderBytes = 8)
 {
     PackedFrame f;
     const size_t recordBytes = k_RecordWords * 4;
     size_t packetStart = 0;
-    size_t capacity = packetPayload - 8;
+    size_t capacity = packetPayload - frameHeaderBytes;
     auto closePacket = [&]() {
         f.segments.push_back({packetStart, f.data.size() - packetStart, false, true});
         packetStart = f.data.size();
@@ -136,6 +136,31 @@ void testIntactFrame()
     CHECK(frame.blockRecords == 200);
     CHECK(!frame.partial);
     CHECK(frame.coarseLevelIntact);
+}
+
+// With capture timing the frame header is 16 bytes, so the first packet carries 8 fewer
+// frame bytes still; a full packet's payload is then the first segment plus 16.
+void testCaptureTimingHeader()
+{
+    StreamGeometry g = k_1080p;
+    g.frameHeaderBytes = 16;
+    PackedFrame f = packFrame(200, 1376, 16);
+    CHECK(f.segments.size() > 4);
+    CHECK(f.segments[0].size < f.segments[1].size);
+
+    Frame frame;
+    std::string error;
+    CHECK(parse(f.data.data(), f.data.size(), f.segments, g, frame, error));
+    CHECK(frame.blockRecords == 200);
+    CHECK(!frame.partial);
+
+    const size_t blocksInLost = f.segments[3].size / (k_RecordWords * 4);
+    loseSegment(f, 3);
+    CHECK(parse(f.data.data(), f.data.size(), f.segments, 2, g, frame, error));
+    CHECK(frame.partial);
+    CHECK(frame.coarseLevelIntact);
+    CHECK(frame.blockRecords == 200 - blocksInLost);
+    checkSpans(frame, f.data.size());
 }
 
 void testLostFinerPacket()
@@ -401,6 +426,7 @@ void testRandomInput()
 int main()
 {
     testIntactFrame();
+    testCaptureTimingHeader();
     testLostFinerPacket();
     testLostCoarsePacket();
     testLostFirstPacket();

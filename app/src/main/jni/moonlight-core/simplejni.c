@@ -246,6 +246,23 @@ Java_com_limelight_nvstream_jni_MoonBridge_getEstimatedRttInfo(JNIEnv *env, jcla
     return ((uint64_t)rtt << 32U) | variance;
 }
 
+JNIEXPORT jlong JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_getCaptureClockUncertaintyUs(JNIEnv *env, jclass clazz) {
+    int64_t offsetUs;
+    uint64_t uncertaintyUs;
+
+    if (!LiGetCaptureClockOffset(&offsetUs, &uncertaintyUs)) {
+        return -1;
+    }
+
+    return uncertaintyUs > INT64_MAX ? INT64_MAX : (jlong)uncertaintyUs;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_isCaptureTimingEnabled(JNIEnv *env, jclass clazz) {
+    return LiIsCaptureTimingEnabled() ? JNI_TRUE : JNI_FALSE;
+}
+
 JNIEXPORT jint JNICALL
 Java_com_limelight_nvstream_jni_MoonBridge_getControlStreamSilenceMs(JNIEnv *env, jclass clazz) {
     return LiGetControlStreamSilenceMs();

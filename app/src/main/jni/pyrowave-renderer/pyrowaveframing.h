@@ -64,6 +64,10 @@ struct StreamGeometry {
     int width;
     int height;
     bool chroma444;
+    // Bytes of the RTP frame header in front of the first packet's data: 8, or 16
+    // when the host stamps frames with their capture time (LiIsCaptureTimingEnabled).
+    // Not part of the frame passed in; it sizes a full packet's payload.
+    size_t frameHeaderBytes = 8;
 };
 
 struct Frame {

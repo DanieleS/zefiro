@@ -255,6 +255,7 @@ public class CompanionState {
         statsOverTelemetry = false;
         crashedTelemetryView = null;
         hostLatencySeen = false;
+        captureLatencySeen = false;
         streamSession = null;
     }
 
@@ -283,7 +284,18 @@ public class CompanionState {
         if (stats != null && stats.hasHostProcessingLatency) {
             hostLatencySeen = true;
         }
+        if (stats != null && stats.hasCaptureLatency()) {
+            captureLatencySeen = true;
+        }
         notifyChanged();
+    }
+
+    /**
+     * Whether this stream's host stamps frames with their capture time, so the stats keep a
+     * Capture tile for the rest of it. Held here for the same reason as {@link #hasSeenHostLatency()}.
+     */
+    public boolean hasSeenCaptureLatency() {
+        return captureLatencySeen;
     }
 
     /**
@@ -366,6 +378,9 @@ public class CompanionState {
     /** See {@link #hasSeenHostLatency()}. */
     private boolean hostLatencySeen;
 
+    /** See {@link #hasSeenCaptureLatency()}. */
+    private boolean captureLatencySeen;
+
     public boolean isStatsOverTelemetry() {
         return statsOverTelemetry;
     }
@@ -410,6 +425,7 @@ public class CompanionState {
         if (streamSession == null || session == null
                 || streamSession.startUptimeMs != session.startUptimeMs) {
             hostLatencySeen = false;
+            captureLatencySeen = false;
         }
         streamSession = session;
         notifyChanged();

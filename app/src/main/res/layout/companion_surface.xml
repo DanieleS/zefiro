@@ -390,6 +390,18 @@
                     </LinearLayout>
 
                     <LinearLayout
+                        android:id="@+id/companionStatCaptureTile"
+                        style="@style/CompanionStatTile">
+                        <TextView
+                            android:id="@+id/companionStatCapture"
+                            style="@style/CompanionStatValue" />
+                        <TextView
+                            android:id="@+id/companionStatCaptureLabel"
+                            style="@style/CompanionStatLabel"
+                            android:text="@string/perf_capture_to_display" />
+                    </LinearLayout>
+
+                    <LinearLayout
                         android:id="@+id/companionStatLossTile"
                         style="@style/CompanionStatTile">
                         <TextView

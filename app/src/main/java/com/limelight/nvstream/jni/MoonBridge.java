@@ -254,11 +254,11 @@ public class MoonBridge {
     public static int bridgeDrSubmitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                                int frameNumber, int frameType, char frameHostProcessingLatency,
                                                long receiveTimeUs, long enqueueTimeUs,
-                                               long presentationTimeUs) {
+                                               long presentationTimeUs, long captureStartUs) {
         if (videoRenderer != null) {
             return videoRenderer.submitDecodeUnit(decodeUnitData, decodeUnitLength,
                     decodeUnitType, frameNumber, frameType, frameHostProcessingLatency, receiveTimeUs, enqueueTimeUs,
-                    presentationTimeUs);
+                    presentationTimeUs, captureStartUs);
         }
         else {
             return DR_OK;
@@ -505,6 +505,13 @@ public class MoonBridge {
 
     // The RTT is in the top 32 bits, and the RTT variance is in the bottom 32 bits
     public static native long getEstimatedRttInfo();
+
+    // Uncertainty in microseconds of the host-to-client clock offset used to map capture times,
+    // or -1 when there is no usable offset (capture timing not negotiated, or no recent sample)
+    public static native long getCaptureClockUncertaintyUs();
+
+    // Whether the host stamps frames with their capture time for this connection
+    public static native boolean isCaptureTimingEnabled();
 
     // Milliseconds since anything last arrived from the host on the control stream, or -1 when
     // the control stream is not connected

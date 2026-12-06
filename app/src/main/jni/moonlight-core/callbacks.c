@@ -104,7 +104,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeDrStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStart", "()V");
     BridgeDrStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrStop", "()V");
     BridgeDrCleanupMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrCleanup", "()V");
-    BridgeDrSubmitDecodeUnitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSubmitDecodeUnit", "([BIIIICJJJ)I");
+    BridgeDrSubmitDecodeUnitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeDrSubmitDecodeUnit", "([BIIIICJJJJ)I");
     BridgeArInitMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArInit", "(III)I");
     BridgeArStartMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStart", "()V");
     BridgeArStopMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeArStop", "()V");
@@ -185,6 +185,32 @@ static uint64_t GetMonotonicMicroseconds(void) {
     return ((uint64_t)ts.tv_sec * 1000000) + (ts.tv_nsec / 1000);
 }
 
+// Maps the host's capture start of a frame onto the System.nanoTime() clock, in microseconds.
+// Returns 0 when the host did not stamp the frame, no clock offset is known yet, or the
+// result is not a plausible time in the past.
+static jlong CaptureStartToMonotonicMicroseconds(uint64_t captureStartHostUs, uint64_t commonNowUs,
+                                                 uint64_t monotonicNowUs, jlong enqueueTimeUs) {
+    int64_t offsetUs;
+    uint64_t uncertaintyUs;
+
+    if (captureStartHostUs == 0 || captureStartHostUs > INT64_MAX ||
+            !LiGetCaptureClockOffset(&offsetUs, &uncertaintyUs)) {
+        return 0;
+    }
+
+    int64_t commonUs;
+    if (__builtin_add_overflow((int64_t)captureStartHostUs, offsetUs, &commonUs) ||
+            commonUs <= 0 || (uint64_t)commonUs > commonNowUs) {
+        return 0;
+    }
+
+    jlong monotonicUs = ToMonotonicMicroseconds((uint64_t)commonUs, commonNowUs, monotonicNowUs);
+    if (monotonicUs <= 0 || monotonicUs > enqueueTimeUs) {
+        return 0;
+    }
+    return monotonicUs;
+}
+
 int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
 #ifdef HAVE_PYROWAVE
     // PyroWave frames never cross into Java: copying megabytes per frame into a
@@ -203,6 +229,8 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     uint64_t monotonicNowUs = GetMonotonicMicroseconds();
     jlong receiveTimeUs = ToMonotonicMicroseconds(decodeUnit->receiveTimeUs, commonNowUs, monotonicNowUs);
     jlong enqueueTimeUs = ToMonotonicMicroseconds(decodeUnit->enqueueTimeUs, commonNowUs, monotonicNowUs);
+    jlong captureStartUs = CaptureStartToMonotonicMicroseconds(decodeUnit->captureStartHostUs,
+                                                               commonNowUs, monotonicNowUs, enqueueTimeUs);
 
     // Increase the size of our frame data buffer if our frame won't fit
     if ((*env)->GetArrayLength(env, DecodedFrameBuffer) < decodeUnit->fullLength) {
@@ -225,7 +253,8 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
             ret = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSubmitDecodeUnitMethod,
                                               DecodedFrameBuffer, currentEntry->length, currentEntry->bufferType,
                                               decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
-                                              receiveTimeUs, enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs);
+                                              receiveTimeUs, enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
+                                              (jlong)0);
             if ((*env)->ExceptionCheck(env)) {
                 // We will crash here
                 (*JVM)->DetachCurrentThread(JVM);
@@ -246,7 +275,8 @@ int BridgeDrSubmitDecodeUnit(PDECODE_UNIT decodeUnit) {
     ret = (*env)->CallStaticIntMethod(env, GlobalBridgeClass, BridgeDrSubmitDecodeUnitMethod,
                                        DecodedFrameBuffer, offset, BUFFER_TYPE_PICDATA,
                                        decodeUnit->frameNumber, decodeUnit->frameType, (jchar)decodeUnit->frameHostProcessingLatency,
-                                       receiveTimeUs, enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs);
+                                       receiveTimeUs, enqueueTimeUs, (jlong)decodeUnit->presentationTimeUs,
+                                       captureStartUs);
     if ((*env)->ExceptionCheck(env)) {
         // We will crash here
         (*JVM)->DetachCurrentThread(JVM);
