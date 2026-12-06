@@ -32,8 +32,9 @@ int alignedExtent(int extent)
 class SegmentMap
 {
 public:
-    explicit SegmentMap(const std::vector<Segment>& segments)
+    SegmentMap(const std::vector<Segment>& segments, size_t frameHeaderBytes)
         : m_Segments(segments),
+          m_FrameHeaderBytes(frameHeaderBytes),
           m_AnyLost(std::any_of(segments.begin(), segments.end(),
                                [](const Segment& segment) { return segment.lost; }))
     {
@@ -68,11 +69,12 @@ public:
     }
 
     // Frame bytes a full RTP packet carries: the first packet is full whenever
-    // another follows, and also carries the 8-byte frame header. SIZE_MAX when
-    // unknown (a single packet, or no packet map).
+    // another follows, and also carries the frame header (8 bytes, 16 with capture
+    // timing; the segment holds the data after it). SIZE_MAX when unknown (a
+    // single packet, or no packet map).
     size_t payloadSize() const
     {
-        return m_Segments.size() >= 2 ? m_Segments[0].size + 8 : std::numeric_limits<size_t>::max();
+        return m_Segments.size() >= 2 ? m_Segments[0].size + m_FrameHeaderBytes : std::numeric_limits<size_t>::max();
     }
 
     // Whether the host flags the packets that start with a record (it always
@@ -121,6 +123,7 @@ private:
     }
 
     const std::vector<Segment>& m_Segments;
+    const size_t m_FrameHeaderBytes;
     const bool m_AnyLost;
     mutable size_t m_Index = 0;
 };
@@ -414,7 +417,7 @@ bool parse(const uint8_t* data, size_t size, const std::vector<Segment>& segment
         return false;
     }
 
-    const SegmentMap packets(segments);
+    const SegmentMap packets(segments, geometry.frameHeaderBytes);
     const uint32_t maxBlocks = maxBlockCount(geometry);
 
     // The first packet carries the sequence header; without it nothing decodes

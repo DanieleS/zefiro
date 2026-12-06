@@ -18,7 +18,7 @@ public abstract class VideoDecoderRenderer {
     public abstract int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                          int frameNumber, int frameType, char frameHostProcessingLatency,
                                          long receiveTimeUs, long enqueueTimeUs,
-                                         long presentationTimeUs);
+                                         long presentationTimeUs, long captureStartUs);
     
     public abstract void cleanup();
 

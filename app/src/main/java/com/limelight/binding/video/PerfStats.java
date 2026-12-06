@@ -38,6 +38,27 @@ public class PerfStats {
     /** Frames the decoder dropped over a full queue in the window: not network loss, never in the figure above. */
     public final int decoderDrops;
 
+    /**
+     * Capture-to-display latency, set only when the host stamps frames with their capture time
+     * (null otherwise, and no surface shows a row). See {@link #withCaptureLatency}.
+     */
+    private CaptureLatencyTracker.Stats captureLatency;
+
+    /** Attaches the capture latency before the snapshot is published; returns this. */
+    public PerfStats withCaptureLatency(CaptureLatencyTracker.Stats captureLatency) {
+        this.captureLatency = captureLatency;
+        return this;
+    }
+
+    /** True when capture timing is negotiated: the stats then carry a row, possibly without samples yet. */
+    public boolean hasCaptureLatency() {
+        return captureLatency != null;
+    }
+
+    public CaptureLatencyTracker.Stats getCaptureLatency() {
+        return captureLatency;
+    }
+
     public PerfStats(int width, int height, String decoder,
                      float totalFps, float receivedFps, float renderedFps,
                      float networkDropsPercent, float bandwidthKbps,

@@ -15,6 +15,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.limelight.R;
+import com.limelight.binding.video.CaptureLatencyTracker;
 import com.limelight.binding.video.PerfStats;
 
 /**
@@ -87,8 +88,8 @@ public class StreamHud extends LinearLayout {
         text.setTypeface(Typeface.MONOSPACE);
         text.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
         text.setTextColor(ContextCompat.getColor(context, R.color.content_primary));
-        // One line, two while the decoder is dropping frames.
-        text.setMaxLines(2);
+        // One line, more while the decoder is dropping frames or the host times captures.
+        text.setMaxLines(3);
         text.setIncludeFontPadding(false);
         addView(text, new LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT));
 
@@ -142,6 +143,9 @@ public class StreamHud extends LinearLayout {
             String line = getResources().getString(R.string.stream_hud_stats,
                     stats.totalFps, stats.networkLatencyMs,
                     Float.isNaN(stats.networkDropsPercent) ? 0f : stats.networkDropsPercent);
+            if (stats.hasCaptureLatency()) {
+                line += '\n' + captureLatencyLine(stats.getCaptureLatency());
+            }
             text.setText(stats.decoderDrops > 0
                     ? line + '\n' + getResources().getString(R.string.perf_overlay_decoder_drops, stats.decoderDrops)
                     : line);
@@ -154,6 +158,15 @@ public class StreamHud extends LinearLayout {
 
         boolean visible = !suppressed && (status != null || (statsShown && stats != null));
         setVisibility(visible ? VISIBLE : GONE);
+    }
+
+    private String captureLatencyLine(CaptureLatencyTracker.Stats capture) {
+        String label = getResources().getString(capture.displayed
+                ? R.string.perf_capture_to_display : R.string.perf_capture_to_submit);
+        return capture.hasSamples
+                ? getResources().getString(R.string.perf_overlay_capture_latency, label,
+                        capture.medianMs(), capture.p95Ms(), capture.uncertaintyMs())
+                : getResources().getString(R.string.perf_overlay_capture_latency_unavailable, label);
     }
 
     private static int colorOf(StreamHealth.Level level) {

@@ -42,6 +42,7 @@ import androidx.lifecycle.Observer;
 import com.limelight.LimeLog;
 import com.limelight.R;
 import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardLayoutController;
+import com.limelight.binding.video.CaptureLatencyTracker;
 import com.limelight.binding.video.PerfStats;
 import com.limelight.nvstream.http.Achievement;
 import com.limelight.preferences.PreferenceConfiguration;
@@ -214,6 +215,7 @@ public class CompanionPresentation extends android.app.Presentation
     /** Every tile, in reading order, whether shown or not. */
     private View[] statTiles;
     private View hostTile;
+    private View captureTile;
     private View deviceTile;
     /** Which tiles the grid was last cut for, a bit each, so a steady stream re-lays nothing. */
     private int laidOutTiles = -1;
@@ -222,6 +224,8 @@ public class CompanionPresentation extends android.app.Presentation
     private TextView latencyView;
     private TextView decodeTimeView;
     private TextView hostLatencyView;
+    private TextView captureLatencyView;
+    private TextView captureLabelView;
     private TextView lossView;
     private TextView bandwidthView;
     private TextView droppedView;
@@ -344,6 +348,7 @@ public class CompanionPresentation extends android.app.Presentation
         statsCodecView = findViewById(R.id.companionStatsCodec);
         statsGridView = findViewById(R.id.companionStatsGrid);
         hostTile = findViewById(R.id.companionStatHostTile);
+        captureTile = findViewById(R.id.companionStatCaptureTile);
         deviceTile = findViewById(R.id.companionStatDeviceTile);
         statTiles = new View[]{
                 findViewById(R.id.companionStatResolutionTile),
@@ -351,6 +356,7 @@ public class CompanionPresentation extends android.app.Presentation
                 findViewById(R.id.companionStatLatencyTile),
                 findViewById(R.id.companionStatDecodeTile),
                 hostTile,
+                captureTile,
                 findViewById(R.id.companionStatLossTile),
                 findViewById(R.id.companionStatBitrateTile),
                 findViewById(R.id.companionStatDroppedTile),
@@ -361,6 +367,8 @@ public class CompanionPresentation extends android.app.Presentation
         latencyView = findViewById(R.id.companionStatLatency);
         decodeTimeView = findViewById(R.id.companionStatDecode);
         hostLatencyView = findViewById(R.id.companionStatHost);
+        captureLatencyView = findViewById(R.id.companionStatCapture);
+        captureLabelView = findViewById(R.id.companionStatCaptureLabel);
         lossView = findViewById(R.id.companionStatLoss);
         bandwidthView = findViewById(R.id.companionStatBitrate);
         droppedView = findViewById(R.id.companionStatDropped);
@@ -894,11 +902,12 @@ public class CompanionPresentation extends android.app.Presentation
         // stream, a dash in a second that had no frame to time, so the grid does not jump; the
         // state remembers it, so a panel built again mid-stream cuts the same grid as before.
         // Device only where the device says (its battery's sensor, which needs no permission).
-        layoutStatTiles(state.hasSeenHostLatency(), !Float.isNaN(deviceC));
+        // Capture only from a host that stamps frames with their capture time, the same way.
+        layoutStatTiles(state.hasSeenHostLatency(), state.hasSeenCaptureLatency(), !Float.isNaN(deviceC));
 
         if (stats == null) {
             for (TextView value : new TextView[]{resolutionView, fpsView, latencyView,
-                    decodeTimeView, hostLatencyView, lossView, bandwidthView, droppedView}) {
+                    decodeTimeView, hostLatencyView, captureLatencyView, lossView, bandwidthView, droppedView}) {
                 value.setText(none);
             }
             return;
@@ -910,6 +919,17 @@ public class CompanionPresentation extends android.app.Presentation
         hostLatencyView.setText(stats.hasHostProcessingLatency
                 ? context.getString(R.string.companion_value_ms, stats.avgHostProcessingLatencyMs)
                 : none);
+        CaptureLatencyTracker.Stats capture = stats.getCaptureLatency();
+        if (capture != null) {
+            captureLabelView.setText(capture.displayed
+                    ? R.string.perf_capture_to_display : R.string.perf_capture_to_submit);
+            captureLatencyView.setText(capture.hasSamples
+                    ? context.getString(R.string.companion_value_capture_latency,
+                            capture.medianMs(), capture.p95Ms())
+                    : none);
+        } else {
+            captureLatencyView.setText(none);
+        }
         // A window with no frames has 0/0 for its loss, which is no number at all.
         lossView.setText(Float.isNaN(stats.networkDropsPercent) ? none
                 : context.getString(R.string.companion_value_percent, stats.networkDropsPercent));
@@ -925,12 +945,13 @@ public class CompanionPresentation extends android.app.Presentation
      * Cut the shown tiles into full rows ({@link StatsGrid}). Re-parents the tiles only when which
      * of them show has changed, which is at most twice a stream.
      */
-    private void layoutStatTiles(boolean hostShown, boolean deviceShown) {
+    private void layoutStatTiles(boolean hostShown, boolean captureShown, boolean deviceShown) {
         int shown = 0;
         int count = 0;
         for (int i = 0; i < statTiles.length; i++) {
             View tile = statTiles[i];
-            boolean visible = (tile != hostTile || hostShown) && (tile != deviceTile || deviceShown);
+            boolean visible = (tile != hostTile || hostShown) && (tile != captureTile || captureShown)
+                    && (tile != deviceTile || deviceShown);
             if (visible) {
                 shown |= 1 << i;
                 count++;

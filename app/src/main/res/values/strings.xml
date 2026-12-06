@@ -198,6 +198,11 @@
     <string name="perf_overlay_renderingfps">Rendering frame rate: %1$.2f FPS</string>
     <string name="perf_overlay_hostprocessinglatency">Host processing latency min/max/average: %1$.1f/%2$.1f/%3$.1f ms</string>
     <string name="perf_overlay_netdrops">Frames dropped by your network connection: %1$.2f%%</string>
+    <!-- Latency from the host capturing a frame to it being shown, when the host offers it -->
+    <string name="perf_capture_to_display">Capture -&gt; display</string>
+    <string name="perf_capture_to_submit">Capture -&gt; submit (estimate)</string>
+    <string name="perf_overlay_capture_latency">%1$s: %2$.1f ms median, %3$.1f ms p95 (±%4$.1f ms)</string>
+    <string name="perf_overlay_capture_latency_unavailable">%1$s: unavailable</string>
     <string name="perf_overlay_decoder_drops">Decoder drops: %1$d frames, the decoder fell behind</string>
     <string name="perf_overlay_netlatency">Average network latency: %1$d ms (variance: %2$d ms)</string>
     <string name="perf_overlay_dectime">Average decoding time: %1$.2f ms</string>
@@ -878,6 +883,7 @@
     <string name="companion_label_latency">Latency</string>
     <string name="companion_label_decode">Decode</string>
     <string name="companion_stat_host">Host</string>
+    <string name="companion_value_capture_latency">%1$.1f ms · p95 %2$.1f</string>
     <string name="companion_label_loss">Loss</string>
     <string name="companion_stat_bitrate">Bitrate</string>
     <string name="companion_stat_dropped">Dropped</string>

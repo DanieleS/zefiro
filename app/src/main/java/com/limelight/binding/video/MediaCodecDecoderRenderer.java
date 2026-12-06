@@ -67,6 +67,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     // access holds its monitor.
     private final LongSparseArray<Long> enqueueNsByPtsUs = new LongSparseArray<>();
 
+    // Capture-to-display latency of frames the host stamped with their capture time, by PTS.
+    // Only ever fed while the connection negotiated capture timing.
+    private volatile CaptureLatencyTracker captureLatency = new CaptureLatencyTracker(false);
+    private long pendingCaptureStartNs; // submitting thread only; 0 when the frame has none
+
     // Host-clock (VRR) pacing, null when off: RTP time of each queued frame, by its MediaCodec
     // PTS. Same locking rule as enqueueNsByPtsUs.
     private volatile VrrPacing vrrPacing;
@@ -283,6 +288,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     // Update stats using real decode time: enqueue->dequeue, instead of uptime - PTS
     private void updateDecodeLatencyStats(long presentationTimeUs) {
+        CaptureLatencyTracker capture = captureLatency;
+        if (!capture.usesDisplayEvents()) {
+            // No display event on this path: the buffer's release is the nearest thing
+            capture.noteDisplayed(presentationTimeUs, System.nanoTime());
+        }
         Long enqNs;
         synchronized (enqueueNsByPtsUs) {
             enqNs = enqueueNsByPtsUs.get(presentationTimeUs);
@@ -1588,10 +1598,18 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         // MediaCodec's callback on the GPU path refers to the intermediate texture, not the display
-        if ((USE_FRAME_RENDER_TIME || prefs.vsyncTargetPresent) && upscaler == null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        boolean renderedListener = (USE_FRAME_RENDER_TIME || prefs.vsyncTargetPresent) && upscaler == null
+                && Build.VERSION.SDK_INT >= Build.VERSION_CODES.M;
+        // Capture latency closes with the display event when there is one, else at the release
+        if (captureLatency.usesDisplayEvents() != renderedListener) {
+            captureLatency = new CaptureLatencyTracker(renderedListener);
+        }
+        if (renderedListener) {
             videoDecoder.setOnFrameRenderedListener(new MediaCodec.OnFrameRenderedListener() {
                 @Override
                 public void onFrameRendered(MediaCodec mediaCodec, long presentationTimeUs, long renderTimeNanos) {
+                    captureLatency.noteDisplayed(presentationTimeUs, renderTimeNanos);
+
                     // Where the frame landed against where we aimed; both on the nanoTime clock
                     vsyncTargeter.noteRendered(presentationTimeUs, renderTimeNanos);
 
@@ -2670,6 +2688,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             synchronized (enqueueNsByPtsUs) {
                 enqueueNsByPtsUs.put(timestampUs, System.nanoTime());
             }
+            if (pendingCaptureStartNs > 0 && (codecFlags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
+                captureLatency.noteCapture(timestampUs, pendingCaptureStartNs);
+            }
+            pendingCaptureStartNs = 0;
             if (vrrPacing != null && pendingRtpNs >= 0 && (codecFlags & MediaCodec.BUFFER_FLAG_CODEC_CONFIG) == 0) {
                 synchronized (rtpNsByPtsUs) {
                     rtpNsByPtsUs.put(timestampUs, pendingRtpNs);
@@ -2750,13 +2772,19 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         float bandwidthKbps = sampleBandwidthKbps();
 
         if (perfStatsRequested) {
-            perfListener.onPerfUpdate(new PerfStats(
+            PerfStats perfStats = new PerfStats(
                     initialWidth, initialHeight, decoder,
                     totalFps, receivedFps, renderedFps,
                     netDropsPercent, decoderDrops,
                     bandwidthKbps,
                     (int)(rttInfo >> 32), (int)rttInfo, decodeTimeMs,
-                    hasHostLatency, minHostLatencyMs, maxHostLatencyMs, avgHostLatencyMs));
+                    hasHostLatency, minHostLatencyMs, maxHostLatencyMs, avgHostLatencyMs);
+            // The PyroWave renderer never submits through Java, so it has no figure to show
+            if ((videoFormat & MoonBridge.VIDEO_FORMAT_MASK_PYROWAVE) == 0 && MoonBridge.isCaptureTimingEnabled()) {
+                perfStats.withCaptureLatency(captureLatency.snapshot(System.nanoTime(),
+                        MoonBridge.getCaptureClockUncertaintyUs()));
+            }
+            perfListener.onPerfUpdate(perfStats);
         }
 
         if (!prefs.enablePerfLogging) {
@@ -2935,7 +2963,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     @Override
     public int submitDecodeUnit(byte[] decodeUnitData, int decodeUnitLength, int decodeUnitType,
                                 int frameNumber, int frameType, char frameHostProcessingLatency,
-                                long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs) {
+                                long receiveTimeUs, long enqueueTimeUs, long presentationTimeUs,
+                                long captureStartUs) {
         if (stopping) {
             // Don't bother if we're stopping
             return MoonBridge.DR_OK;
@@ -2953,6 +2982,9 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // The decode unit's presentation time is the host's RTP capture time. Parameter sets come
         // in their own calls ahead of the picture; only the picture counts. Arrival is the first
         // packet's receive time, already on the nanoTime clock.
+        if (decodeUnitType == MoonBridge.BUFFER_TYPE_PICDATA) {
+            pendingCaptureStartNs = captureStartUs > 0 ? captureStartUs * 1000L : 0;
+        }
         VrrPacing vrr = vrrPacing;
         if (vrr != null && decodeUnitType == MoonBridge.BUFFER_TYPE_PICDATA) {
             pendingRtpNs = vrr.onArrival(presentationTimeUs, receiveTimeUs * 1000L);
