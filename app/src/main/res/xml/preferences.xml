@@ -1239,6 +1239,12 @@
             app:iconSpaceReserved="false" />
 
         <Preference
+            android:key="backup_export_import"
+            android:summary="@string/summary_backup"
+            android:title="@string/title_backup"
+            app:iconSpaceReserved="false" />
+
+        <Preference
             android:key="pref_companion_screen"
             android:summary="@string/summary_pref_companion_screen"
             android:title="@string/action_companion_show"
