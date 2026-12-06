@@ -83,7 +83,8 @@ public class SettingsCatalogTest {
         // 153 with the Frame Warp switch.
         // 154 with the landscape-on-either-side switch.
         // 155 with the stick outer deadzone.
-        assertEquals(155, catalogue.size());
+        // 156 with the settings export / import entry.
+        assertEquals(156, catalogue.size());
     }
 
     @Test
