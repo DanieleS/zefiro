@@ -302,6 +302,11 @@ public class EditProfileActivity extends AppCompatActivity {
             if (_pref != null) {
                 _pref.setVisible(false);
             }
+            // Importing replaces the stored settings and restarts the app, not a profile
+            _pref = findPreference("backup_export_import");
+            if (_pref != null) {
+                _pref.setVisible(false);
+            }
 
             // Highlight changed preferences
             java.util.Map<String, ?> patch = diff(
