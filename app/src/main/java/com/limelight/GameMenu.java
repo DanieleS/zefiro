@@ -21,6 +21,7 @@ import com.limelight.stream.ControlsInputRouter;
 import com.limelight.stream.ControlsPlacement;
 import com.limelight.stream.ControlsSurface;
 import com.limelight.stream.MenuSheetSurface;
+import com.limelight.stream.QuickSuspendController;
 import com.limelight.stream.StreamAction;
 import com.limelight.stream.StreamActions;
 import com.limelight.stream.StreamCapabilities;
