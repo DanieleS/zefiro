@@ -30,6 +30,13 @@ public interface NvConnectionListener {
     // advertised MoonBridge.LI_FF_CLIENT_RESOLUTION_CHANGE.
     void resolutionChanged(int width, int height);
 
+    // The state of the running game on the host (0x554B), every report in order: the answer to a
+    // request of ours (requestId is what MoonBridge.sendQuickSuspendRequest returned) or a push
+    // (requestId 0). Only called when MoonBridge.isQuickSuspendNegotiated().
+    default void quickSuspendState(int requestId, int state, int reason, int suspendedCount,
+                                   long suspendedSinceUnixMs) {
+    }
+
     // The host's launch curtain state (0x5548), in order, heartbeats included. The newest sequence
     // wins and a lifting phase (5..8) is final whatever its sequence. Only called when
     // MoonBridge.isLaunchCurtainNegotiated().

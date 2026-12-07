@@ -21,6 +21,7 @@ import com.limelight.stream.ControlsInputRouter;
 import com.limelight.stream.ControlsPlacement;
 import com.limelight.stream.ControlsSurface;
 import com.limelight.stream.MenuSheetSurface;
+import com.limelight.stream.QuickSuspendController;
 import com.limelight.stream.StreamAction;
 import com.limelight.stream.StreamActions;
 import com.limelight.stream.StreamCapabilities;
@@ -138,6 +139,12 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
         activeSurface = surface;
         surface.open(StreamActions.build(caps));
         if (surface.isOpen()) {
+            // The host's state is read each time the controls open; its answer rebuilds them if
+            // the Suspend/Resume entry changes.
+            QuickSuspendController suspend = game.getQuickSuspend();
+            suspend.setControlsOpen(true);
+            game.setQuickSuspendMenuRefresh(this::refreshQuickSuspend);
+            suspend.query();
             game.onControlsOpened();
         } else {
             activeSurface = null;
@@ -183,6 +190,27 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
         }
     }
 
+    /**
+     * Quick Suspend's state changed while the controls are up: they are built again on the page
+     * they were on, but only when the entry they show is no longer the right one, so a state that
+     * changes nothing does not throw the selection back to the first entry. Main thread only.
+     */
+    private void refreshQuickSuspend() {
+        ControlsSurface surface = activeSurface;
+        if (surface == null || !surface.isOpen() || caps == null) {
+            return;
+        }
+        if (caps.quickSuspend == game.getQuickSuspend().tile()) {
+            return;
+        }
+        StreamAction page = surface.shownPage();
+        if (page == null) {
+            return;
+        }
+        caps = capture(PreferenceConfiguration.readPreferences(game));
+        surface.openAt(StreamActions.build(caps), page.id);
+    }
+
     private ControlsSurface surfaceOf(ControlsPlacement.Surface place) {
         return place == ControlsPlacement.Surface.COMPANION ? companionSurface : mainSurface;
     }
@@ -217,6 +245,7 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
                 .zoomEnabled(game.isZoomModeEnabled())
                 .hudVisible(game.isHudVisible())
                 .virtualControllerShown(game.isVirtualControllerShown())
+                .quickSuspend(game.getQuickSuspend().tile())
                 .serverCmds(game.getServerCmds())
                 .deviceOptions(device)
                 .defaultSpecialKeys(!prefs.disableDefaultExtraKeys)
@@ -353,6 +382,12 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
             case TOUCH_SENSITIVITY:
                 game.switchTouchSensitivity();
                 break;
+            case SUSPEND_GAME:
+                game.getQuickSuspend().request(true);
+                break;
+            case RESUME_GAME:
+                game.getQuickSuspend().request(false);
+                break;
             case DISCONNECT:
                 game.disconnect();
                 break;
@@ -403,6 +438,8 @@ public class GameMenu implements Game.GameMenuCallbacks, ControlsSurface.Callbac
     @Override
     public void onClosed() {
         if (!isMenuOpen()) {
+            game.getQuickSuspend().setControlsOpen(false);
+            game.setQuickSuspendMenuRefresh(null);
             activeSurface = null;
             game.onControlsClosed();
         }

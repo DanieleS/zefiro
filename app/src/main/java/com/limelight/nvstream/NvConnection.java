@@ -700,6 +700,19 @@ public class NvConnection {
         }
     }
 
+    /** See {@link MoonBridge#isQuickSuspendNegotiated()}. */
+    public boolean isQuickSuspendNegotiated() {
+        return !isMonkey && MoonBridge.isQuickSuspendNegotiated();
+    }
+
+    /** See {@link MoonBridge#sendQuickSuspendRequest(int)}. */
+    public int sendQuickSuspendRequest(final int op) {
+        if (isMonkey) {
+            return MoonBridge.LI_ERR_UNSUPPORTED;
+        }
+        return MoonBridge.sendQuickSuspendRequest(op);
+    }
+
     /** See {@link MoonBridge#sendCaptureAction(int)}. */
     public int sendCaptureAction(final int action) {
         if (isMonkey) {

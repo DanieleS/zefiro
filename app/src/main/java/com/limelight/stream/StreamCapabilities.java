@@ -99,7 +99,14 @@ public final class StreamCapabilities {
         }
     }
 
+    /** The Quick Suspend entry the host's last state offers; see {@link QuickSuspendController#tileFor}. */
+    public enum QuickSuspendTile { NONE, SUSPEND, RESUME }
+
     public final boolean captureEnabled;
+
+    /** Suspend game or Resume game; NONE unless the host announced it and says it can be used. */
+    @NonNull
+    public final QuickSuspendTile quickSuspend;
 
     /** The sizes the stream can be changed to; empty when it cannot (no Resolution entry then). */
     @NonNull
@@ -145,6 +152,7 @@ public final class StreamCapabilities {
 
     private StreamCapabilities(Builder b) {
         captureEnabled = b.captureEnabled;
+        quickSuspend = b.quickSuspend;
         resolutions = Collections.unmodifiableList(new ArrayList<>(b.resolutions));
         liveBitrate = b.liveBitrate;
         bitrateAdaptive = b.bitrateAdaptive;
@@ -216,6 +224,7 @@ public final class StreamCapabilities {
 
     public static final class Builder {
         private boolean captureEnabled;
+        private QuickSuspendTile quickSuspend = QuickSuspendTile.NONE;
         private List<ResolutionChoice> resolutions = Collections.emptyList();
         private boolean liveBitrate;
         private boolean bitrateAdaptive;
@@ -244,6 +253,11 @@ public final class StreamCapabilities {
 
         public Builder captureEnabled(boolean v) {
             captureEnabled = v;
+            return this;
+        }
+
+        public Builder quickSuspend(@NonNull QuickSuspendTile v) {
+            quickSuspend = v;
             return this;
         }
 
