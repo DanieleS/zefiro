@@ -1613,4 +1613,20 @@
     <string name="backup_unsupported_value">Incompatible value of \"%1$s\"</string>
     <string name="backup_unsupported_data">File \"%1$s\"</string>
     <string name="backup_unsupported_pairing">Paired computers (they are never imported)</string>
+
+    <!-- Quick Suspend (stream/QuickSuspendController): the stream controls' two entries, the
+         lines for what the host answers, and the one for an answer that never came. -->
+    <string name="stream_action_suspend_game">Suspend game</string>
+    <string name="stream_action_resume_game">Resume game</string>
+    <string name="quick_suspend_paused">The game is suspended on the PC. Open the stream controls to resume it.</string>
+    <string name="quick_suspend_resumed">Game resumed.</string>
+    <string name="quick_suspend_refused_disabled">Suspending is turned off for this game on the PC.</string>
+    <string name="quick_suspend_refused_nothing">There is no game the PC can suspend right now.</string>
+    <string name="quick_suspend_refused_anti_cheat">This game uses anti-cheat protection, so the PC will not suspend it.</string>
+    <string name="quick_suspend_refused_protected">A protected or system program runs with this game, so the PC will not suspend it.</string>
+    <string name="quick_suspend_refused_others">Other people are playing or watching, so the PC will not suspend the game.</string>
+    <string name="quick_suspend_refused_not_owner">Only the device that started the game, or one allowed to control the host, can suspend it.</string>
+    <string name="quick_suspend_refused_busy">The game is starting or closing. Try again in a moment.</string>
+    <string name="quick_suspend_refused_failed">The PC could not suspend the game, so nothing is suspended.</string>
+    <string name="quick_suspend_no_answer">The PC did not answer. Open the stream controls to try again.</string>
 </resources>

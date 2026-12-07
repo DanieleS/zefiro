@@ -298,6 +298,22 @@ Java_com_limelight_nvstream_jni_MoonBridge_isLaunchCurtainNegotiated(JNIEnv *env
     return LiIsLaunchCurtainNegotiated() ? JNI_TRUE : JNI_FALSE;
 }
 
+JNIEXPORT jboolean JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_isQuickSuspendNegotiated(JNIEnv *env, jclass clazz) {
+    return LiIsQuickSuspendNegotiated() ? JNI_TRUE : JNI_FALSE;
+}
+
+// Returns the request id (at least 1), or a negative error.
+JNIEXPORT jint JNICALL
+Java_com_limelight_nvstream_jni_MoonBridge_sendQuickSuspendRequest(JNIEnv *env, jclass clazz, jint op) {
+    uint32_t requestId = 0;
+    int err = LiSendQuickSuspendRequest((uint8_t)op, &requestId);
+    if (err != 0) {
+        return err < 0 ? err : -1;
+    }
+    return (jint)requestId;
+}
+
 // Frame Warp (see Limelight.h). The shift reaches Java as the library works it out and the lens
 // terms are derived there (FrameWarpLens), where they can be tested.
 static volatile float lastFrameWarpShiftX, lastFrameWarpShiftY;

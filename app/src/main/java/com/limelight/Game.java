@@ -76,6 +76,7 @@ import com.limelight.stream.ControlsInputRouter;
 import com.limelight.stream.ControlsSurface;
 import com.limelight.stream.EdgeHandleView;
 import com.limelight.stream.EdgeSwipe;
+import com.limelight.stream.QuickSuspendController;
 import com.limelight.stream.StreamCapabilities;
 import com.limelight.stream.StreamControlsPanel;
 import com.limelight.stream.StreamHud;
@@ -298,6 +299,43 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private volatile boolean launchCurtainDown;
     private final Handler launchCurtainHandler = new Handler(Looper.getMainLooper());
     private final Runnable launchCurtainWatchdog = this::onLaunchCurtainDue;
+    // Suspend game / Resume game in the stream controls, on a host that announced Quick Suspend.
+    private final Handler quickSuspendHandler = new Handler(Looper.getMainLooper());
+    // Rebuilds the open controls (whichever GameMenu has them up) when the state changes; null while none is.
+    private Runnable quickSuspendMenuRefresh;
+    private final QuickSuspendController quickSuspend = new QuickSuspendController(
+            new QuickSuspendController.Host() {
+                @Override
+                public boolean negotiated() {
+                    return connected && conn != null && conn.isQuickSuspendNegotiated();
+                }
+
+                @Override
+                public int send(int op) {
+                    return conn != null ? conn.sendQuickSuspendRequest(op) : MoonBridge.LI_ERR_UNSUPPORTED;
+                }
+
+                @Override
+                public void say(int text) {
+                    if (!isFinishing()) {
+                        Toast.makeText(Game.this, text, Toast.LENGTH_LONG).show();
+                    }
+                }
+
+                @Override
+                public void changed() {
+                    Runnable refresh = quickSuspendMenuRefresh;
+                    if (refresh != null) {
+                        refresh.run();
+                    }
+                }
+
+                @Override
+                public Runnable postDelayed(Runnable task, long delayMs) {
+                    quickSuspendHandler.postDelayed(task, delayMs);
+                    return () -> quickSuspendHandler.removeCallbacks(task);
+                }
+            });
     // Carries those pads' navs to the main thread.
     private final Handler padNavHandler = new Handler(Looper.getMainLooper());
     /**
@@ -6861,6 +6899,24 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             return;
         }
         super.onBackPressed();
+    }
+
+    /** The Quick Suspend state the controls draw from; main thread only. */
+    @NonNull
+    public QuickSuspendController getQuickSuspend() {
+        return quickSuspend;
+    }
+
+    /** The GameMenu with controls up asks to be told when Quick Suspend's entry changes; null when they close. */
+    public void setQuickSuspendMenuRefresh(@Nullable Runnable refresh) {
+        quickSuspendMenuRefresh = refresh;
+    }
+
+    @Override
+    public void quickSuspendState(final int requestId, final int state, final int reason,
+                                  final int suspendedCount, final long suspendedSinceUnixMs) {
+        // Called on moonlight-common-c's callback thread; the state is handled on the main one
+        runOnUiThread(() -> quickSuspend.onState(requestId, state, reason));
     }
 
     public void sendExecServerCmd(int cmdId) {

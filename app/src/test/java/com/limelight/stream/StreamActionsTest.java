@@ -470,6 +470,32 @@ public class StreamActionsTest {
         assertNull(full.pathTo(Id.CLIPBOARD));
     }
 
+    @Test
+    public void quickSuspendEntryFollowsTheHostsState() {
+        Set<Id> none = ids(StreamActions.build(everything().build()));
+        assertFalse(none.contains(Id.SUSPEND_GAME));
+        assertFalse(none.contains(Id.RESUME_GAME));
+
+        StreamAction ready = StreamActions.build(everything()
+                .quickSuspend(StreamCapabilities.QuickSuspendTile.SUSPEND).build());
+        assertTrue(ids(ready).contains(Id.SUSPEND_GAME));
+        assertFalse(ids(ready).contains(Id.RESUME_GAME));
+        // A plain entry that gives the host no input
+        assertFalse(ready.find(Id.SUSPEND_GAME).withGameFocus);
+
+        StreamAction suspended = StreamActions.build(everything()
+                .quickSuspend(StreamCapabilities.QuickSuspendTile.RESUME).build());
+        assertTrue(ids(suspended).contains(Id.RESUME_GAME));
+        assertFalse(ids(suspended).contains(Id.SUSPEND_GAME));
+        assertFalse(suspended.find(Id.RESUME_GAME).withGameFocus);
+
+        // The Thor's sheet keeps it, on the More page
+        assertTrue(idsOf(page(StreamActions.compact(ready), Id.MORE).children)
+                .contains(Id.SUSPEND_GAME));
+        assertTrue(idsOf(page(StreamActions.compact(suspended), Id.MORE).children)
+                .contains(Id.RESUME_GAME));
+    }
+
     private static List<Id> idsOf(List<StreamAction> actions) {
         List<Id> out = new ArrayList<>();
         for (StreamAction action : actions) {

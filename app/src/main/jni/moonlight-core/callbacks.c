@@ -57,6 +57,7 @@ static jmethodID BridgeClSetControllerLEDMethod;
 static jmethodID BridgeClSetTextFocusMethod;
 static jmethodID BridgeClResolutionChangedMethod;
 static jmethodID BridgeClLaunchCurtainMethod;
+static jmethodID BridgeClQuickSuspendStateMethod;
 static jbyteArray DecodedFrameBuffer;
 static jshortArray DecodedAudioBuffer;
 
@@ -124,6 +125,7 @@ Java_com_limelight_nvstream_jni_MoonBridge_init(JNIEnv *env, jclass clazz) {
     BridgeClSetTextFocusMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClSetTextFocus", "(B)V");
     BridgeClResolutionChangedMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClResolutionChanged", "(II)V");
     BridgeClLaunchCurtainMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClLaunchCurtain", "(IIIIII[B[B[B)V");
+    BridgeClQuickSuspendStateMethod = (*env)->GetStaticMethodID(env, clazz, "bridgeClQuickSuspendState", "(IIIIJ)V");
 }
 
 int BridgeDrSetup(int videoFormat, int width, int height, int redrawRate, void* context, int drFlags) {
@@ -513,6 +515,18 @@ void BridgeClSetTextFocus(uint8_t focusType) {
     }
 }
 
+void BridgeClQuickSuspendState(const LI_QUICK_SUSPEND_STATE* state) {
+    JNIEnv* env = GetThreadEnv();
+
+    (*env)->CallStaticVoidMethod(env, GlobalBridgeClass, BridgeClQuickSuspendStateMethod,
+                                 (jint)state->requestId, (jint)state->state, (jint)state->reason,
+                                 (jint)state->suspendedCount, (jlong)state->suspendedSinceUnixMs);
+    if ((*env)->ExceptionCheck(env)) {
+        // We will crash here
+        (*JVM)->DetachCurrentThread(JVM);
+    }
+}
+
 void BridgeClResolutionChanged(uint32_t width, uint32_t height) {
     JNIEnv* env = GetThreadEnv();
 
@@ -595,6 +609,7 @@ static CONNECTION_LISTENER_CALLBACKS BridgeConnListenerCallbacks = {
         .setTextFocus = BridgeClSetTextFocus,
         .resolutionChanged = BridgeClResolutionChanged,
         .launchCurtain = BridgeClLaunchCurtain,
+        .quickSuspendState = BridgeClQuickSuspendState,
 };
 
 static bool

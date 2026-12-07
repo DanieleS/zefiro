@@ -128,6 +128,15 @@ public final class StreamActions {
         if (!caps.resolutions.isEmpty()) {
             main.add(resolutionEntry(caps));
         }
+        // Only for a host that announced Quick Suspend and says the game can be paused or is. Not
+        // withGameFocus: it must not give the host any input.
+        if (caps.quickSuspend == StreamCapabilities.QuickSuspendTile.SUSPEND) {
+            main.add(StreamAction.of(Id.SUSPEND_GAME, Group.LIST)
+                    .label(R.string.stream_action_suspend_game).icon(R.drawable.ic_pause).build());
+        } else if (caps.quickSuspend == StreamCapabilities.QuickSuspendTile.RESUME) {
+            main.add(StreamAction.of(Id.RESUME_GAME, Group.LIST)
+                    .label(R.string.stream_action_resume_game).icon(R.drawable.ic_resume).build());
+        }
         main.add(StreamAction.of(Id.SPECIAL_KEYS, Group.LIST)
                 .label(R.string.stream_action_special_keys)
                 .children(specialKeysPage(caps)).build());
@@ -185,7 +194,8 @@ public final class StreamActions {
         List<StreamAction> rest = new ArrayList<>();
         // The main page's tiles the sheet has no room for lead the More page, ahead of its own.
         for (StreamAction entry : main) {
-            if (entry.id == Id.GAMEPAD || entry.id == Id.MOUSE || entry.id == Id.RESOLUTION) {
+            if (entry.id == Id.GAMEPAD || entry.id == Id.MOUSE || entry.id == Id.RESOLUTION
+                    || entry.id == Id.SUSPEND_GAME || entry.id == Id.RESUME_GAME) {
                 rest.add(StreamAction.copyOf(entry, Group.MORE).build());
             }
         }

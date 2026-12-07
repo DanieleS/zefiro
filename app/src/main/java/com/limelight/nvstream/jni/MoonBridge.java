@@ -106,6 +106,11 @@ public class MoonBridge {
     // (requestResolutionChange()). A Foundation Sunshine extension.
     public static final int LI_FF_CLIENT_RESOLUTION_CHANGE = 0x400;
 
+    // Operations of sendQuickSuspendRequest()
+    public static final int LI_QUICK_SUSPEND_OP_QUERY   = 1;
+    public static final int LI_QUICK_SUSPEND_OP_SUSPEND = 2;
+    public static final int LI_QUICK_SUSPEND_OP_RESUME  = 3;
+
     // Actions for sendCaptureAction()
     public static final int LI_CAPTURE_SCREENSHOT       = 0x01;
     public static final int LI_CAPTURE_SAVE_REPLAY      = 0x02;
@@ -353,6 +358,12 @@ public class MoonBridge {
         }
     }
 
+    public static void bridgeClQuickSuspendState(int requestId, int state, int reason, int count, long sinceMs) {
+        if (connectionListener != null) {
+            connectionListener.quickSuspendState(requestId, state, reason, count, sinceMs);
+        }
+    }
+
     public static void bridgeClLaunchCurtain(int version, int phase, int flags, int promptKind,
                                              int sequence, int elapsedMs,
                                              byte[] launcher, byte[] title, byte[] reason) {
@@ -424,6 +435,15 @@ public class MoonBridge {
      * the curtain is to be lifted at once.
      */
     public static native boolean isLaunchCurtainNegotiated();
+
+    // Quick Suspend (control message 0x554B): true when the host announced it and the encrypted
+    // control stream is in use. Nothing is sent otherwise.
+    public static native boolean isQuickSuspendNegotiated();
+
+    // Asks the host to query (QUICK_SUSPEND_OP_QUERY), suspend or resume the running game. Returns
+    // the request id (at least 1) the host echoes in its answer, or a negative error
+    // (LI_ERR_UNSUPPORTED when it was not negotiated).
+    public static native int sendQuickSuspendRequest(int op);
 
     public static native void stopConnection();
 
