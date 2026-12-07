@@ -37,6 +37,7 @@ import com.limelight.nvstream.http.PairingManager;
 import com.limelight.nvstream.http.PairingManager.PairState;
 import com.limelight.nvstream.wol.WakeOnLanSender;
 import com.limelight.ui.ButtonGlyphs;
+import com.limelight.utils.DeviceUtils;
 import com.limelight.utils.Dialog;
 import com.limelight.utils.FrontendExporter;
 import com.limelight.utils.HelpLauncher;
@@ -201,6 +202,7 @@ public class HostActions {
                 NvHTTP httpConn = new NvHTTP(ServerHelper.getCurrentAddressFromComputer(computer),
                         computer.httpsPort, uniqueId, computer.serverCert,
                         PlatformBinding.getCryptoProvider(activity));
+                httpConn.setDeviceName(DeviceUtils.getDeviceName(activity));
                 if (httpConn.getPairState() == PairState.PAIRED) {
                     // Already paired, from another session: no toast, straight to the library.
                     message = null;

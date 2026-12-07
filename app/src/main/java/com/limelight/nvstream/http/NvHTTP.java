@@ -206,6 +206,11 @@ public class NvHTTP {
                 .build();
     }
 
+    /** Name the host lists this client under; it is stored when pairing. */
+    public void setDeviceName(String deviceName) {
+        this.deviceName = deviceName;
+    }
+
     // Cancels the requests of this NvHTTP that are in progress; each fails with an IOException.
     // All its clients are built from httpClientLongConnectTimeout, so they share its dispatcher.
     public void cancelRequests() {

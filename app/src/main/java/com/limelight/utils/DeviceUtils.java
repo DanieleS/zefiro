@@ -290,6 +290,19 @@ public final class DeviceUtils {
         return model;
     }
 
+    /** The name the user gave the device in Android's settings, else the model: the host lists the client under it. */
+    public static String getDeviceName(Context context) {
+        String name = null;
+        try {
+            name = Settings.Global.getString(context.getContentResolver(), Settings.Global.DEVICE_NAME);
+        } catch (RuntimeException ignored) {
+        }
+        if (name != null && !name.trim().isEmpty()) {
+            return name.trim();
+        }
+        return getModel();
+    }
+
     /**
      * Return an ordered list of ABIs supported by this device. The most preferred ABI is the first
      * element in the list.
