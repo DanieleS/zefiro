@@ -3,6 +3,7 @@ package com.limelight.nvstream.http;
 import androidx.annotation.NonNull;
 
 import java.security.cert.X509Certificate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 
@@ -67,6 +68,8 @@ public class ComputerDetails {
     public AddressTuple remoteAddress;
     public AddressTuple manualAddress;
     public AddressTuple ipv6Address;
+    // The line pinned in the Connection sheet; null is automatic switching.
+    public AddressTuple preferredAddress;
     public String macAddress;
     public X509Certificate serverCert;
 
@@ -74,6 +77,8 @@ public class ComputerDetails {
     public State state;
     public int permission = -1;
     public AddressTuple activeAddress;
+    // A line chosen for this run of the service only (the pinned one did not answer); not saved.
+    public AddressTuple sessionAddress;
     public int httpsPort;
     public int externalPort;
     public PairingManager.PairState pairState;
@@ -131,6 +136,31 @@ public class ComputerDetails {
         }
     }
 
+    /**
+     * Every line this host is known by, without repeats, in the order automatic polling tries them
+     * (LAN, manual, remote, IPv6). The pinned and session lines are included even when they are no
+     * longer one of those four, so they can still be seen and cleared.
+     */
+    public List<AddressTuple> knownAddresses() {
+        List<AddressTuple> known = new ArrayList<>();
+        AddressTuple[] all = {localAddress, manualAddress, remoteAddress, ipv6Address,
+                preferredAddress, sessionAddress};
+        for (AddressTuple tuple : all) {
+            if (tuple != null && !known.contains(tuple)) {
+                known.add(tuple);
+            }
+        }
+        return known;
+    }
+
+    /**
+     * The only line polling may use right now, or null for automatic switching: the session line
+     * first, then the pinned one.
+     */
+    public AddressTuple routeOverride() {
+        return sessionAddress != null ? sessionAddress : preferredAddress;
+    }
+
     public void update(ComputerDetails details) {
         this.state = details.state;
         this.name = details.name;
@@ -157,6 +187,14 @@ public class ComputerDetails {
         }
         if (details.ipv6Address != null) {
             this.ipv6Address = details.ipv6Address;
+        }
+        // A poll result never carries these, so only a non-null one is a change. Clearing is done
+        // on the object itself.
+        if (details.preferredAddress != null) {
+            this.preferredAddress = details.preferredAddress;
+        }
+        if (details.sessionAddress != null) {
+            this.sessionAddress = details.sessionAddress;
         }
         if (details.macAddress != null && !details.macAddress.equals("00:00:00:00:00:00")) {
             this.macAddress = details.macAddress;
@@ -247,6 +285,7 @@ public class ComputerDetails {
                 "Remote Address: " + remoteAddress + "\n" +
                 "IPv6 Address: " + ipv6Address + "\n" +
                 "Manual Address: " + manualAddress + "\n" +
+                "Pinned Address: " + preferredAddress + "\n" +
                 "MAC Address: " + macAddress + "\n" +
                 "Pair State: " + pairState + "\n" +
                 "Running Game ID: " + runningGameId + "\n" +

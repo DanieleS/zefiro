@@ -102,7 +102,7 @@ public class PcDetailsPageTest {
         assertEquals(PcDetailsPage.STOP_QUIT,
                 page.stops().move(PcDetailsPage.STOP_RESUME, PageFocus.Nav.RIGHT));
         assertEquals(Arrays.asList(Item.FULL_APP_LIST, Item.OPEN_MANAGEMENT_PAGE,
-                Item.FRONTEND_EXPORT, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                Item.FRONTEND_EXPORT, Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 page.items);
         // Down from Resume is the first row of actions.
         assertEquals(PcDetailsPage.stopFor(Item.FULL_APP_LIST),

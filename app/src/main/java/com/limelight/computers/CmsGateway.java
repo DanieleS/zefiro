@@ -69,6 +69,14 @@ public interface CmsGateway {
     void removeComputer(ComputerDetails computer);
 
     /**
+     * See {@link ComputerManagerService.ComputerManagerBinder#setConnectionRoute}. A no-op by
+     * default, for the fakes that have no polling to steer.
+     */
+    default void setConnectionRoute(String uuid, ComputerDetails.AddressTuple pinned,
+                                    ComputerDetails.AddressTuple session, boolean changePinned) {
+    }
+
+    /**
      * A poller for the host's app list, or null when the service does not know the host. Its
      * results arrive as {@code rawAppList} on the details every polling listener receives.
      */

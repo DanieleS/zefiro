@@ -521,6 +521,38 @@ public class HostActions {
         Dialog.displayDialog(activity, activity.getString(R.string.title_details), computer.toString(), false);
     }
 
+    /**
+     * Opens the Connection sheet: pin one of the host's addresses, go back to automatic, or use
+     * another address for this run only. The service does the rest on its next poll.
+     */
+    public void connection(@NonNull ComputerDetails computer) {
+        final CmsGateway gateway = repository.gateway();
+        if (gateway == null) {
+            return;
+        }
+        final String uuid = computer.uuid;
+        // The service's own object when it has one, so the rows show the pin it holds
+        ComputerDetails live = gateway.getComputer(uuid);
+        ConnectionSheet.show(activity, live != null ? live : computer, (kind, address) -> {
+            switch (kind) {
+                case AUTOMATIC:
+                    gateway.setConnectionRoute(uuid, null, null, true);
+                    toast(R.string.connection_automatic_toast, Toast.LENGTH_SHORT);
+                    break;
+                case PIN:
+                    gateway.setConnectionRoute(uuid, address, null, true);
+                    Toast.makeText(activity, activity.getString(R.string.connection_pinned_toast,
+                            HostStatus.addressText(address)), Toast.LENGTH_SHORT).show();
+                    break;
+                case ONCE:
+                    gateway.setConnectionRoute(uuid, null, address, false);
+                    Toast.makeText(activity, activity.getString(R.string.connection_once_toast,
+                            HostStatus.addressText(address)), Toast.LENGTH_SHORT).show();
+                    break;
+            }
+        });
+    }
+
     public void testNetwork() {
         ServerHelper.doNetworkTest(activity);
     }

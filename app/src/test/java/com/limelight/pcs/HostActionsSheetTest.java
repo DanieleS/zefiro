@@ -48,7 +48,7 @@ public class HostActionsSheetTest {
         ComputerDetails details = host(ComputerDetails.State.OFFLINE, PairState.PAIRED);
 
         assertEquals(Arrays.asList(Item.WAKE, Item.GAMESTREAM_EOL,
-                        Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
@@ -57,7 +57,7 @@ public class HostActionsSheetTest {
         ComputerDetails details = host(ComputerDetails.State.UNKNOWN, PairState.NOT_PAIRED);
 
         assertEquals(Arrays.asList(Item.WAKE, Item.GAMESTREAM_EOL,
-                        Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
@@ -66,7 +66,7 @@ public class HostActionsSheetTest {
         ComputerDetails details = host(ComputerDetails.State.ONLINE, PairState.NOT_PAIRED);
 
         assertEquals(Arrays.asList(Item.PAIR_OTP, Item.PAIR, Item.OPEN_MANAGEMENT_PAGE,
-                        Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
@@ -76,7 +76,7 @@ public class HostActionsSheetTest {
         details.nvidiaServer = true;
 
         assertEquals(Arrays.asList(Item.PAIR_OTP, Item.PAIR, Item.GAMESTREAM_EOL,
-                        Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
@@ -85,7 +85,7 @@ public class HostActionsSheetTest {
         ComputerDetails details = host(ComputerDetails.State.ONLINE, PairState.PAIRED);
 
         assertEquals(Arrays.asList(Item.FULL_APP_LIST, Item.OPEN_MANAGEMENT_PAGE,
-                        Item.FRONTEND_EXPORT, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.FRONTEND_EXPORT, Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
@@ -96,7 +96,7 @@ public class HostActionsSheetTest {
 
         assertEquals(Arrays.asList(Item.RESUME, Item.QUIT, Item.FULL_APP_LIST,
                         Item.OPEN_MANAGEMENT_PAGE, Item.FRONTEND_EXPORT,
-                        Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
@@ -108,7 +108,7 @@ public class HostActionsSheetTest {
 
         assertEquals(Arrays.asList(Item.FULL_APP_LIST, Item.OPEN_MANAGEMENT_PAGE,
                         Item.FRONTEND_EXPORT, Item.BENCHMARK,
-                        Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
+                        Item.CONNECTION, Item.TEST_NETWORK, Item.VIEW_DETAILS, Item.DELETE),
                 HostActionsSheet.itemsFor(details));
     }
 
