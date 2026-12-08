@@ -349,6 +349,12 @@
             android:summary="@string/summary_checkbox_enable_audiofx"
             android:title="@string/title_checkbox_enable_audiofx"
             app:iconSpaceReserved="false" />
+        <SwitchPreferenceCompat
+            android:defaultValue="false"
+            android:key="checkbox_mute_on_focus_loss"
+            android:summary="@string/summary_checkbox_mute_on_focus_loss"
+            android:title="@string/title_checkbox_mute_on_focus_loss"
+            app:iconSpaceReserved="false" />
     </PreferenceCategory>
 
     <PreferenceCategory

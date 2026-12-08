@@ -84,7 +84,8 @@ public class SettingsCatalogTest {
         // 154 with the landscape-on-either-side switch.
         // 155 with the stick outer deadzone.
         // 156 with the settings export / import entry.
-        assertEquals(156, catalogue.size());
+        // 157 with the mute-in-background switch.
+        assertEquals(157, catalogue.size());
     }
 
     @Test

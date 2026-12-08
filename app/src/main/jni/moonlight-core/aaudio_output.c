@@ -35,6 +35,10 @@
 #define AUDIO_WRITE_STALLED 1
 #define AUDIO_WRITE_STOPPED 2
 
+// "Mute in background" (Game.followFocusForAudio): the callback plays silence while set, so the
+// ring and the concealment keep their timing and the sound comes back in step.
+static atomic_bool backgroundMuted;
+
 #define AUDIO_FUNCTIONS(X) \
     X(AAudio_createStreamBuilder) \
     X(AAudioStreamBuilder_delete) \
@@ -235,6 +239,7 @@ static aaudio_data_callback_result_t audioData(AAudioStream* stream, void* data,
     AudioOutput* output = data;
     if (atomic_load(&output->stopped)) return AAUDIO_CALLBACK_RESULT_STOP;
     audioFill(output, buffer, (uint32_t)frames);
+    if (atomic_load_explicit(&backgroundMuted, memory_order_relaxed)) memset(buffer, 0, (size_t)frames * 2 * sizeof(int16_t));
     return AAUDIO_CALLBACK_RESULT_CONTINUE;
 }
 
@@ -252,6 +257,11 @@ static void closeAudio(AudioOutput* output) {
     free(output->ring);
     if (output->library) dlclose(output->library);
     free(output);
+}
+
+JNIEXPORT void JNICALL
+Java_com_limelight_binding_audio_AndroidAudioRenderer_nativeSetBackgroundMuted(JNIEnv* env, jclass clazz, jboolean muted) {
+    atomic_store_explicit(&backgroundMuted, muted ? true : false, memory_order_relaxed);
 }
 
 JNIEXPORT jlong JNICALL

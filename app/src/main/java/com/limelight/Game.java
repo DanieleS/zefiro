@@ -2637,6 +2637,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        followFocusForAudio(true);
 
         // A staged exit still waiting on the display ends here with the activity.
         exitHandler.removeCallbacksAndMessages(null);
@@ -2734,8 +2735,31 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         streamContainer.onDestroy();
     }
 
+    /**
+     * Mute in background: the stream's sound plays as silence while another app is in front (split screen, a
+     * freeform window, picture-in-picture or another app over it) and comes back when the stream is in front
+     * again. In front is the top resumed activity on Android 10+, where every visible activity is resumed, and
+     * the resumed one before.
+     */
+    void followFocusForAudio(boolean inFront) {
+        AndroidAudioRenderer.setBackgroundMuted(!inFront && prefConfig != null && prefConfig.muteOnFocusLoss);
+    }
+
+    @Override
+    public void onTopResumedActivityChanged(boolean isTopResumedActivity) {
+        super.onTopResumedActivityChanged(isTopResumedActivity);
+        followFocusForAudio(isTopResumedActivity);
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) followFocusForAudio(true);
+    }
+
     @Override
     protected void onPause() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) followFocusForAudio(false);
         if (isFinishing()) {
             // Stop any further input device notifications before we lose focus (and pointer capture)
             if (controllerHandler != null) {

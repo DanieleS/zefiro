@@ -34,6 +34,20 @@ public class AndroidAudioRenderer implements AudioRenderer {
     private int nativeStalls;
     static final int MAX_NATIVE_STALLS = 3;
 
+    // "Mute in background": the sound plays as silence while set, on AAudio (aaudio_output.c) and AudioTrack alike.
+    private static volatile boolean backgroundMuted;
+
+    /** Silences or restores the stream's sound without stopping its clock; takes effect on the running stream. */
+    public static void setBackgroundMuted(boolean muted) {
+        backgroundMuted = muted;
+        try {
+            nativeSetBackgroundMuted(muted);
+        } catch (UnsatisfiedLinkError e) {
+            // The native library isn't loaded (unit tests): the Java flag covers the AudioTrack path.
+        }
+    }
+
+    private static native void nativeSetBackgroundMuted(boolean muted);
     private static native long nativeOpenAudio(int sampleRate, long concealer);
     /**
      * nativeWriteAudio's answers: the buffer is in the ring; the AAudio callback took nothing for
@@ -275,6 +289,7 @@ public class AndroidAudioRenderer implements AudioRenderer {
     @Override
     public synchronized void playDecodedAudio(short[] audioData) {
         if (stopped) return;
+        if (backgroundMuted) java.util.Arrays.fill(audioData, (short) 0);
         int pendingMs = MoonBridge.getPendingAudioDuration();
         // A stall's packets whose time Opus already concealed: playing them would keep latency up by the stall.
         // The packets waiting behind this one refill the reserve, so only the excess over it is skipped.

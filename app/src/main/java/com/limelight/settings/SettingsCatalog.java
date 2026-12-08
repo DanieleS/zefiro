@@ -109,7 +109,7 @@ public final class SettingsCatalog {
                             "checkbox_unlock_fps", "checkbox_reduce_refresh_rate")),
             new Section("audio", R.string.settings_section_audio, R.string.settings_section_audio,
                     new Subgroup(R.string.settings_group_audio,
-                            "list_audio_config", "checkbox_enable_audiofx", "checkbox_host_audio")),
+                            "list_audio_config", "checkbox_enable_audiofx", "checkbox_mute_on_focus_loss", "checkbox_host_audio")),
             new Section("controllers", R.string.settings_section_controllers,
                     R.string.settings_section_controllers,
                     new Subgroup(R.string.settings_group_gamepad,
