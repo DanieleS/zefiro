@@ -347,6 +347,33 @@ public class ComputerManagerService extends Service {
             return null;
         }
 
+        /**
+         * Chooses the line polling uses for a host.
+         *
+         * @param pinned  the line to keep (saved), or null for automatic switching
+         * @param session a line for this run of the service only, tried instead of the pinned one
+         *                (not saved); null to use the pinned one or automatic. A new pin drops it.
+         */
+        public void setConnectionRoute(String uuid, ComputerDetails.AddressTuple pinned,
+                                       ComputerDetails.AddressTuple session, boolean changePinned) {
+            synchronized (pollingTuples) {
+                for (PollingTuple tuple : pollingTuples) {
+                    if (!uuid.equals(tuple.computer.uuid)) {
+                        continue;
+                    }
+                    // The network lock keeps a running poll from writing over this change
+                    synchronized (tuple.networkLock) {
+                        if (changePinned) {
+                            tuple.computer.preferredAddress = pinned;
+                            persistPinnedRoute(uuid, pinned);
+                        }
+                        tuple.computer.sessionAddress = session;
+                        tuple.computer.state = ComputerDetails.State.UNKNOWN;
+                    }
+                }
+            }
+        }
+
         public void invalidateStateForComputer(String uuid) {
             synchronized (pollingTuples) {
                 for (PollingTuple tuple : pollingTuples) {
@@ -594,6 +621,22 @@ public class ComputerManagerService extends Service {
         releaseLocalDatabaseReference();
     }
 
+    // update() cannot clear a pin, so the stored row is changed on its own
+    private void persistPinnedRoute(String uuid, ComputerDetails.AddressTuple pinned) {
+        if (!getLocalDatabaseReference()) {
+            return;
+        }
+        try {
+            ComputerDetails stored = dbManager.getComputerByUUID(uuid);
+            if (stored != null) {
+                stored.preferredAddress = pinned;
+                dbManager.updateComputer(stored);
+            }
+        } finally {
+            releaseLocalDatabaseReference();
+        }
+    }
+
     private boolean getLocalDatabaseReference() {
         if (dbRefCount.get() == 0) {
             return false;
@@ -692,7 +735,34 @@ public class ComputerManagerService extends Service {
         tuple.pollingThread.start();
     }
 
+    // A pinned line (or a session one) is the only one tried: if it does not answer the host is
+    // offline, and the Connection sheet offers another line for this run.
+    private ComputerDetails pollOverriddenRoute(ComputerDetails details, ComputerDetails.AddressTuple address) throws InterruptedException {
+        ParallelPollTuple info = new ParallelPollTuple(address, details);
+        startParallelPollThread(info, new HashSet<>());
+
+        try {
+            synchronized (info) {
+                while (!info.complete) {
+                    info.wait();
+                }
+
+                if (info.returnedDetails != null) {
+                    info.returnedDetails.activeAddress = info.address;
+                }
+                return info.returnedDetails;
+            }
+        } finally {
+            info.interrupt();
+        }
+    }
+
     private ComputerDetails parallelPollPc(ComputerDetails details) throws InterruptedException {
+        ComputerDetails.AddressTuple override = details.routeOverride();
+        if (override != null) {
+            return pollOverriddenRoute(details, override);
+        }
+
         ParallelPollTuple localInfo = new ParallelPollTuple(details.localAddress, details);
         ParallelPollTuple manualInfo = new ParallelPollTuple(details.manualAddress, details);
         ParallelPollTuple remoteInfo = new ParallelPollTuple(details.remoteAddress, details);

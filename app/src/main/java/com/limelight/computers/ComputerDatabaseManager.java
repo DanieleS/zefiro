@@ -33,6 +33,7 @@ public class ComputerDatabaseManager {
         String REMOTE = "remote";
         String MANUAL = "manual";
         String IPv6 = "ipv6";
+        String PREFERRED = "preferred";
 
         String ADDRESS = "address";
         String PORT = "port";
@@ -118,6 +119,8 @@ public class ComputerDatabaseManager {
             addresses.put(AddressFields.REMOTE, tupleToJson(details.remoteAddress));
             addresses.put(AddressFields.MANUAL, tupleToJson(details.manualAddress));
             addresses.put(AddressFields.IPv6, tupleToJson(details.ipv6Address));
+            // Absent in rows written before the Connection sheet, which reads as automatic
+            addresses.put(AddressFields.PREFERRED, tupleToJson(details.preferredAddress));
             values.put(ADDRESSES_COLUMN_NAME, addresses.toString());
         } catch (JSONException e) {
             throw new RuntimeException(e);
@@ -149,6 +152,7 @@ public class ComputerDatabaseManager {
             details.remoteAddress = tupleFromJson(addresses, AddressFields.REMOTE);
             details.manualAddress = tupleFromJson(addresses, AddressFields.MANUAL);
             details.ipv6Address = tupleFromJson(addresses, AddressFields.IPv6);
+            details.preferredAddress = tupleFromJson(addresses, AddressFields.PREFERRED);
         } catch (JSONException e) {
             throw new RuntimeException(e);
          }

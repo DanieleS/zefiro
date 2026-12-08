@@ -64,6 +64,12 @@ public class BinderCmsGateway implements CmsGateway {
     }
 
     @Override
+    public void setConnectionRoute(String uuid, ComputerDetails.AddressTuple pinned,
+                                   ComputerDetails.AddressTuple session, boolean changePinned) {
+        binder.setConnectionRoute(uuid, pinned, session, changePinned);
+    }
+
+    @Override
     public void removeComputer(ComputerDetails computer) {
         binder.removeComputer(computer);
     }
