@@ -33,6 +33,17 @@
     <string name="pcview_menu_delete_pc">Delete PC</string>
     <string name="pcview_menu_test_network">Test network connection</string>
     <string name="pcview_menu_details">View details</string>
+    <string name="pcview_menu_connection">Connection</string>
+    <string name="connection_automatic">Automatic</string>
+    <string name="connection_once_format">Just this time: %1$s</string>
+    <string name="connection_kind_lan">LAN</string>
+    <string name="connection_kind_manual">Manual</string>
+    <string name="connection_kind_remote">Remote</string>
+    <string name="connection_kind_ipv6">IPv6</string>
+    <string name="connection_kind_other">Other</string>
+    <string name="connection_pinned_toast">Using %1$s only</string>
+    <string name="connection_automatic_toast">Switching addresses automatically</string>
+    <string name="connection_once_toast">Using %1$s for now, your saved choice is unchanged</string>
     <string name="pcview_menu_eol">NVIDIA GameStream End-of-Service</string>
     <string name="pcview_menu_open_management_page">Go to server config</string>
     <string name="pcview_error_no_management_url">Cannot open server config page, cannot find server address.</string>

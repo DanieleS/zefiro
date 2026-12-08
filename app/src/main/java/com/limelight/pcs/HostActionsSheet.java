@@ -37,7 +37,7 @@ import java.util.List;
  *   online, paired        [Resume · Quit, when in a game] · View all apps
  *                         · (end-of-service | server config) · Export for frontends
  *                         · [Benchmark, when the host offers its Benchmark app]
- *   always, last          Test network · View details · Delete PC
+ *   always, last          Connection · Test network · View details · Delete PC
  * </pre>
  *
  * "End-of-service" is for an NVIDIA host (GameStream is gone, the FAQ says what to do instead);
@@ -67,6 +67,7 @@ public final class HostActionsSheet {
         FULL_APP_LIST(R.string.pcview_menu_app_list, R.drawable.ic_apps_grid),
         FRONTEND_EXPORT(R.string.frontend_export_menu, R.drawable.ic_file_upload),
         BENCHMARK(R.string.pcview_menu_benchmark, R.drawable.ic_benchmark),
+        CONNECTION(R.string.pcview_menu_connection, R.drawable.ic_globe),
         TEST_NETWORK(R.string.pcview_menu_test_network, R.drawable.ic_network_test),
         VIEW_DETAILS(R.string.pcview_menu_details, R.drawable.ic_info),
         DELETE(R.string.pcview_menu_delete_pc, R.drawable.ic_delete, true);
@@ -120,6 +121,7 @@ public final class HostActionsSheet {
             }
         }
 
+        items.add(Item.CONNECTION);
         items.add(Item.TEST_NETWORK);
         items.add(Item.VIEW_DETAILS);
         items.add(Item.DELETE);
@@ -279,6 +281,9 @@ public final class HostActionsSheet {
                 break;
             case BENCHMARK:
                 actions.benchmark(details);
+                break;
+            case CONNECTION:
+                actions.connection(details);
                 break;
             case TEST_NETWORK:
                 actions.testNetwork();
