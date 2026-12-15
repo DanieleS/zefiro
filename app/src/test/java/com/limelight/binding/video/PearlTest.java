@@ -2,8 +2,9 @@ package com.limelight.binding.video;
 
 import org.junit.Test;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.util.Arrays;
 import java.util.Collections;
 
@@ -29,7 +30,7 @@ public class PearlTest {
 
     @Test
     public void networkFileTurnsIntoGles31Passes() throws Exception {
-        String file = Files.readString(Path.of("src/main/assets/fsrcnnx/FSRCNNX_x2_8-0-4-1.glsl"));
+        String file = new String(Files.readAllBytes(Paths.get("src/main/assets/fsrcnnx/FSRCNNX_x2_8-0-4-1.glsl")), StandardCharsets.UTF_8);
         assertTrue(file.contains("//!SAVE SUBCONV1"));
         String hook = file.substring(file.indexOf("vec4 hook()"), file.indexOf("//!HOOK", file.indexOf("vec4 hook()")));
         String shader = Pearl.fragment(Arrays.asList("LUMA"), Collections.singletonList(hook));
