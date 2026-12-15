@@ -426,6 +426,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private Boolean currentHdrMode;
     // The stream was asked for as 10-bit SDR: SDR colour keys, and no HDR assumed before the PC reports
     private volatile boolean sdr10;
+    // Direct output of HDR10+ dynamic metadata (API 29+, plain surface only): the display takes
+    // HDR10+, so each frame's T.35 metadata goes to the decoder as PARAMETER_KEY_HDR10_PLUS_INFO.
+    // A decoder that refuses it keeps the in-band metadata, as without this path.
+    private boolean directHdr10Plus, directHdr10PlusRefused;
+    private byte[] directHdr10PlusNoted;
     // Packed full chroma (see Packed444): the logical size and the modes the probe verified,
     // both set by preparePacked444Modes() before the connection, and the active geometry once
     // the host took it
@@ -1246,6 +1251,54 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         return false;
     }
 
+    private boolean displayReportsHdr10Plus() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return false;
+        try {
+            Display display = activity.getWindowManager().getDefaultDisplay();
+            Display.HdrCapabilities capabilities = display.getHdrCapabilities();
+            if (capabilities != null) {
+                for (int type : capabilities.getSupportedHdrTypes()) {
+                    if (type == Display.HdrCapabilities.HDR_TYPE_HDR10_PLUS) return true;
+                }
+            }
+        } catch (RuntimeException e) {
+            LimeLog.warning("Cannot query display HDR types: " + e);
+        }
+        return false;
+    }
+
+    /**
+     * Hands the frame's HDR10+ dynamic metadata to the decoder when it changed since the last one.
+     * Any failure leaves the stream decoding with the in-band metadata, as before.
+     */
+    @android.annotation.TargetApi(Build.VERSION_CODES.Q)
+    private void noteDirectHdr10Plus(byte[] data, int length) {
+        if (!directHdr10Plus || directHdr10PlusRefused || stopping) {
+            return;
+        }
+        byte[] t35 = (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_AV1) != 0 ?
+                Hdr10PlusSei.av1(data, length) : Hdr10PlusSei.hevc(data, length);
+        if (t35 == null || Arrays.equals(t35, directHdr10PlusNoted)) {
+            return;
+        }
+        if (directHdr10PlusNoted == null) {
+            LimeLog.info("Direct HDR10+ metadata in the stream (" + t35.length + " bytes)");
+        }
+        directHdr10PlusNoted = t35;
+        MediaCodec decoder = videoDecoder;
+        if (decoder == null) {
+            return;
+        }
+        Bundle params = new Bundle();
+        params.putByteArray(MediaCodec.PARAMETER_KEY_HDR10_PLUS_INFO, t35);
+        try {
+            decoder.setParameters(params);
+        } catch (UnsupportedOperationException | IllegalStateException | IllegalArgumentException e) {
+            directHdr10PlusRefused = true;
+            LimeLog.warning("Decoder refused runtime HDR10+ parameter (" + e + "); keeping in-band metadata");
+        }
+    }
+
     public int getPreferredColorSpace() {
         // Default to Rec 709 which is probably better supported on modern devices.
         //
@@ -1429,6 +1482,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         videoDecoder.setVideoScalingMode(MediaCodec.VIDEO_SCALING_MODE_SCALE_TO_FIT);
+
+        directHdr10Plus = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                upscaler == null && packing == null &&
+                (videoFormat & (MoonBridge.VIDEO_FORMAT_MASK_H265 | MoonBridge.VIDEO_FORMAT_MASK_AV1)) != 0 &&
+                (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0 &&
+                (!sdr10 || currentHdrMetadata != null) &&
+                displayReportsHdr10Plus();
+        directHdr10PlusRefused = false;
+        directHdr10PlusNoted = null;
 
         // Start the decoder
         videoDecoder.start();
@@ -3347,6 +3409,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
         // Copy data from our buffer list into the input buffer
         nextInputBuffer.put(decodeUnitData, 0, decodeUnitLength);
+
+        if (directHdr10Plus && decodeUnitType == MoonBridge.BUFFER_TYPE_PICDATA) {
+            noteDirectHdr10Plus(decodeUnitData, decodeUnitLength);
+        }
 
         if (!queueNextInputBuffer(timestampUs, codecFlags)) {
             return MoonBridge.DR_NEED_IDR;
