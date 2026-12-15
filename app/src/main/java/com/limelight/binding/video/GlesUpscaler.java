@@ -48,6 +48,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private SurfaceTexture texture;
     private Surface inputSurface;
     private int sourceTexture, intermediateTexture, framebuffer;
+    // Pearl's network passes, null in the other modes
+    private Pearl pearl;
     private int upscaleProgram, rcasProgram, transformUniform;
     private int surfaceWidth, surfaceHeight;
     private int[] viewport;
@@ -239,6 +241,28 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
                     GLES30.GL_TEXTURE_2D, intermediateTexture, 0);
             require(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE,
                     "EASU framebuffer");
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        } else if (mode == UpscalingPolicy.Mode.PEARL) {
+            // The network's shaders are GLES 3.1 and write half-float feature maps
+            String version = GLES30.glGetString(GLES30.GL_VERSION);
+            if (!Pearl.supportsEs31(version) || !Pearl.rendersToFloat(version, extensions)) {
+                policy.fail(UpscalingPolicy.Reason.UNSUPPORTED);
+                return;
+            }
+            pearl = new Pearl(context);
+            // The decoder's picture, copied into a plain texture at its own size for the network to read
+            GLES30.glGenTextures(1, size, 0);
+            intermediateTexture = size[0];
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, intermediateTexture);
+            textureParameters(GLES30.GL_TEXTURE_2D, GLES30.GL_LINEAR);
+            GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, width, height);
+            GLES30.glGenFramebuffers(1, size, 0);
+            framebuffer = size[0];
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer);
+            GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                    GLES30.GL_TEXTURE_2D, intermediateTexture, 0);
+            require(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE,
+                    "Pearl framebuffer");
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
         } else if (mode == UpscalingPolicy.Mode.SGSR1) {
             GLES30.glUniform4fv(GLES30.glGetUniformLocation(upscaleProgram, "viewportInfo"), 1,
@@ -497,9 +521,18 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             GLES30.glUseProgram(rcasProgram);
             GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, intermediateTexture);
         }
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
-        GLES30.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
-        GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        if (pearl != null) {
+            GLES30.glViewport(0, 0, pictureWidth, pictureHeight);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+            pearl.render(intermediateTexture, pictureWidth, pictureHeight, 0,
+                    viewport[0], viewport[1], viewport[2], viewport[3]);
+        } else {
+            GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT);
+            GLES30.glViewport(viewport[0], viewport[1], viewport[2], viewport[3]);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+        }
         require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "Upscaling draw");
         fence = GLES30.glFenceSync(GLES30.GL_SYNC_GPU_COMMANDS_COMPLETE, 0);
         require(fence != 0, "GPU completion fence");

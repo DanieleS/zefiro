@@ -1126,9 +1126,10 @@
     <string name="upscaling_bilinear">Bilinear</string>
     <string name="upscaling_fsr1">FSR 1.0</string>
     <string name="upscaling_sgsr1" translatable="false">SGSR 1 (Snapdragon Game Super Resolution)</string>
-    <string name="summary_upscaling">Upscale lower-resolution SDR streams on the GPU. FSR 1.0 uses EASU and RCAS sharpening. SGSR 1: single pass, fastest on Snapdragon/Adreno. Off lets Android scale the video directly. HDR/10-bit, PyroWave and the 3D render modes keep direct output. Sustained added latency or dropped frames switch back to direct output until reconnect. Uses more battery; timing and the current mode appear in the performance overlay.</string>
+    <string name="upscaling_pearl" translatable="false">Pearl (FSRCNNX neural upscaler)</string>
+    <string name="summary_upscaling">Upscale lower-resolution SDR streams on the GPU. FSR 1.0 uses EASU and RCAS sharpening. SGSR 1: single pass, fastest on Snapdragon/Adreno. Pearl: a small neural network (FSRCNNX) rebuilds detail, cleaner than FSR at 540p/720p, but it costs several milliseconds of GPU per frame and needs OpenGL ES 3.1. Off lets Android scale the video directly. HDR/10-bit, PyroWave and the 3D render modes keep direct output. Sustained added latency or dropped frames switch back to direct output until reconnect. Uses more battery; timing and the current mode appear in the performance overlay.</string>
     <string name="title_upscaling_sharpness">Upscaling sharpness</string>
-    <string name="summary_upscaling_sharpness" formatted="false">FSR/SGSR strength: 0% disables extra sharpening, 100% is maximum. SGSR keeps its spatial reconstruction at 0%. Applies when the next stream starts.</string>
+    <string name="summary_upscaling_sharpness" formatted="false">FSR/SGSR strength: 0% disables extra sharpening, 100% is maximum. SGSR keeps its spatial reconstruction at 0%. Pearl has its own fixed sharpening and ignores this. Applies when the next stream starts.</string>
     <string name="upscaling_direct">Off (direct output)</string>
     <string name="upscaling_fallback">Upscaling: direct output. %1$s</string>
     <string name="upscaling_hdr">HDR/10-bit keeps direct output to preserve color and precision.</string>
