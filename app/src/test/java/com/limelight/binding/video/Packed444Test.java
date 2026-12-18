@@ -11,6 +11,7 @@ import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
 
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 
@@ -90,7 +91,7 @@ public class Packed444Test {
 
     @Test
     public void sdrTenBitClampsSuperwhitesBeforeLinearization() throws Exception {
-        String shader = Files.readString(Path.of("src/main/assets/shaders/packed444.frag"))
+        String shader = new String(Files.readAllBytes(Path.of("src/main/assets/shaders/packed444.frag")), StandardCharsets.UTF_8)
                 .replace("\r\n", "\n");
         int hdr = shader.indexOf("if (colorimetry.w != 0) {");
         int clamp = shader.indexOf("rgb = clamp(rgb, 0.0, 1.0);", hdr);
