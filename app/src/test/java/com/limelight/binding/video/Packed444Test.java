@@ -1,6 +1,7 @@
 package com.limelight.binding.video;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertTrue;
 
 import android.app.Application;
 import android.media.MediaFormat;
@@ -9,6 +10,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 import org.robolectric.RobolectricTestRunner;
 import org.robolectric.annotation.Config;
+
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 
 @RunWith(RobolectricTestRunner.class)
 @Config(sdk = 29, application = Application.class)
@@ -82,5 +87,15 @@ public class Packed444Test {
         assertEquals(MediaFormat.COLOR_STANDARD_BT709, format.getInteger(MediaFormat.KEY_COLOR_STANDARD));
         assertEquals(MediaFormat.COLOR_TRANSFER_SDR_VIDEO, format.getInteger(MediaFormat.KEY_COLOR_TRANSFER));
         assertEquals(MediaFormat.COLOR_RANGE_FULL, format.getInteger(MediaFormat.KEY_COLOR_RANGE));
+    }
+
+    @Test
+    public void sdrTenBitClampsSuperwhitesBeforeLinearization() throws Exception {
+        String shader = new String(Files.readAllBytes(Path.of("src/main/assets/shaders/packed444.frag")), StandardCharsets.UTF_8)
+                .replace("\r\n", "\n");
+        int hdr = shader.indexOf("if (colorimetry.w != 0) {");
+        int clamp = shader.indexOf("rgb = clamp(rgb, 0.0, 1.0);", hdr);
+        int linear = shader.indexOf("pow((rgb + 0.055) / 1.055", hdr);
+        assertTrue(hdr > 0 && clamp > hdr && linear > clamp);
     }
 }
