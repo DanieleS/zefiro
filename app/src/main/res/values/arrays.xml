@@ -218,6 +218,19 @@
         <item>pearl</item>
     </string-array>
 
+    <string-array name="frame_generation_names">
+        <item>@string/frame_generation_off</item>
+        <item>@string/frame_generation_2x</item>
+        <item>@string/frame_generation_3x</item>
+        <item>@string/frame_generation_4x</item>
+    </string-array>
+    <string-array name="frame_generation_values" translatable="false">
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+    </string-array>
+
     <string-array name="vrr_pacing_mode_names">
         <item>@string/vrr_pacing_low_latency</item>
         <item>@string/vrr_pacing_balanced</item>

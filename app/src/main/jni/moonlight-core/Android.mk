@@ -48,6 +48,7 @@ LOCAL_SRC_FILES := moonlight-common-c/src/AudioStream.c \
                    aaudio_output.c \
                    callbacks.c \
                    minisdl.c \
+                   frame_generation.c \
 
 
 LOCAL_C_INCLUDES := $(LOCAL_PATH)/moonlight-common-c/enet/include \
@@ -61,7 +62,7 @@ ifeq ($(NDK_DEBUG),1)
 LOCAL_CFLAGS += -DLC_DEBUG
 endif
 
-LOCAL_LDLIBS := -llog -ldl
+LOCAL_LDLIBS := -llog -ldl -lEGL -lGLESv3
 
 LOCAL_STATIC_LIBRARIES := libopus libssl libcrypto cpufeatures
 

@@ -78,6 +78,27 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     private final Choreographer.FrameCallback warpRefresh = this::onRefresh;
     // A redraw between pictures moves the shift by at least this much, picture px.
     static final float REDRAW_SHIFT_PX = 0.25f;
+    // Frame generation (FrameGenerator): frames shown per frame of the game that the setting asked for (1 = off), the display's
+    // nominal refresh period, and whether this presenter can run it (SDR, no Frame Warp, no packed chroma). The fields below are
+    // the GL thread's, but the generator, which the statistics read.
+    private final int frameGenMultiplier;
+    private final long nominalPeriodNs;
+    private final boolean frameGenWanted;
+    private volatile FrameGenerator generator;
+    // The decoded picture as a plain texture at its own size, for the generator, and the program that draws it there
+    private int generationSource, generationFramebuffer, copyProgram, copyTransformUniform;
+    // The presenting program reading a plain texture instead of the decoder's external one
+    private int upscaleProgram2D, transform2DUniform;
+    private final float[] identity = new float[16];
+    private boolean generationScheduled, skipRecord;
+    private final Choreographer.FrameCallback generationTick = this::onGenerationTick;
+    // The display's refresh period as the frame callbacks show it (smoothed), the vsync of the previous callback, and when the
+    // picture on screen was (or will be) shown
+    private long periodNs, lastTickVsyncNs, lastPresentTargetNs;
+    private long generationLogFrames, generationLate, generationBusy;
+    // The previous reading of takeFrameGenRates
+    private FrameGenerator rateGenerator;
+    private long rateAtNs, ratePictures, rateGenerated;
 
     GlesUpscaler(Context context, Surface output, UpscalingPolicy.Mode mode, int width, int height,
                  boolean stretch, int sharpness, UpscalingPolicy policy) {
@@ -94,7 +115,24 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     GlesUpscaler(Context context, Surface output, UpscalingPolicy.Mode mode, int width, int height,
                  boolean stretch, int sharpness, UpscalingPolicy policy, Packed444 packing,
                  boolean tenBit, byte[] hdrMetadata, boolean frameWarp) {
+        this(context, output, mode, width, height, stretch, sharpness, policy, packing, tenBit, hdrMetadata, frameWarp,
+                1, 0);
+    }
+
+    /**
+     * With {@code frameGeneration} above 1 (the setting's frames per game frame), an SDR presenter that fills the display's
+     * refreshes ({@code panelHz}) between the pictures of the game with frames the GPU driver predicts. It stays as it is where the
+     * driver lacks the extension.
+     */
+    GlesUpscaler(Context context, Surface output, UpscalingPolicy.Mode mode, int width, int height,
+                 boolean stretch, int sharpness, UpscalingPolicy policy, Packed444 packing,
+                 boolean tenBit, byte[] hdrMetadata, boolean frameWarp, int frameGeneration, double panelHz) {
         this.frameWarp = frameWarp && packing == null && !tenBit;
+        this.frameGenMultiplier = Math.max(1, Math.min(4, frameGeneration));
+        this.frameGenWanted = frameGenMultiplier > 1 && !this.frameWarp && packing == null && !tenBit && panelHz > 1;
+        this.nominalPeriodNs = panelHz > 1 ? (long) (1_000_000_000L / panelHz) : 0L;
+        this.periodNs = nominalPeriodNs;
+        identity[0] = identity[5] = identity[10] = identity[15] = 1f;
         this.pictureWidth = width;
         this.pictureHeight = height;
         this.mode = this.frameWarp ? UpscalingPolicy.Mode.BILINEAR : mode;
@@ -140,6 +178,11 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
     /** As releaseFrame(long), with the host's number of the frame for Frame Warp. */
     long releaseFrame(long targetNs, long frameNumber) {
         return frames.release(System.nanoTime(), targetNs, frameNumber);
+    }
+
+    /** Whether this presenter fills the refreshes between the game's pictures (asked for, and the GPU driver can). */
+    boolean generatesFrames() {
+        return generator != null;
     }
 
     /** Whether this presenter draws Frame Warp. */
@@ -203,7 +246,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         viewport = UpscalingPolicy.viewport(packing == null ? width : packing.width,
                 packing == null ? height : packing.height, surfaceWidth, surfaceHeight, stretch);
         // Frame Warp draws at any size: it shifts the picture rather than upscaling it.
-        if (packing == null && !frameWarp) policy.fail(UpscalingPolicy.unavailableReason(mode, width, height,
+        // Frame generation presents at any size too, with the chosen mode (bilinear when upscaling is off)
+        if (packing == null && !frameWarp && !frameGenWanted) policy.fail(UpscalingPolicy.unavailableReason(mode, width, height,
                 viewport[2], viewport[3], false, false, true));
         if (policy.getReason() != UpscalingPolicy.Reason.NONE) return;
 
@@ -220,11 +264,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
                     packing.width, packing.height, packing.paddedWidth, packing.paddedHeight);
             updateHdr();
         }
+        setModeUniforms(upscaleProgram, width, height, sharpness);
         if (mode == UpscalingPolicy.Mode.FSR1) {
-            float[] constants = FsrConstants.easu(width, height, width, height, viewport[2], viewport[3]);
-            for (int i = 0; i < 4; i++) {
-                GLES30.glUniform4fv(GLES30.glGetUniformLocation(upscaleProgram, "con" + i), 1, constants, i * 4);
-            }
             rcasProgram = program(vertex, shaderSource(context, "rcas.frag"));
             GLES30.glUseProgram(rcasProgram);
             GLES30.glUniform1i(GLES30.glGetUniformLocation(rcasProgram, "source"), 0);
@@ -264,11 +305,6 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             require(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE,
                     "Pearl framebuffer");
             GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
-        } else if (mode == UpscalingPolicy.Mode.SGSR1) {
-            GLES30.glUniform4fv(GLES30.glGetUniformLocation(upscaleProgram, "viewportInfo"), 1,
-                    SgsrConstants.viewport(width, height), 0);
-            GLES30.glUniform1f(GLES30.glGetUniformLocation(upscaleProgram, "edgeSharpness"),
-                    SgsrConstants.edgeSharpness(sharpness));
         }
         GLES30.glGenTextures(1, size, 0);
         sourceTexture = size[0];
@@ -285,6 +321,121 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         // This thread's looper: the redraws between pictures run here, with the draws. The first picture
         // drawn with a locked model asks for the first refresh (applyWarp()).
         if (frameWarp) choreographer = Choreographer.getInstance();
+        if (frameGenWanted) {
+            // Without it the stream is presented as before
+            try {
+                initializeFrameGeneration(context, extensions, width, height, sharpness);
+            } catch (IOException | RuntimeException e) {
+                LimeLog.warning("Frame generation unavailable: " + e);
+                FrameGenerator failed = generator;
+                generator = null;
+                if (failed != null) failed.close();
+                while (GLES30.glGetError() != GLES30.GL_NO_ERROR) { /* only the generation's setup failed */ }
+            }
+        }
+    }
+
+    /** The mode's constants on [program] (EASU's, SGSR's); it is left in use. */
+    private void setModeUniforms(int program, int width, int height, int sharpness) {
+        GLES30.glUseProgram(program);
+        if (mode == UpscalingPolicy.Mode.FSR1) {
+            float[] constants = FsrConstants.easu(width, height, width, height, viewport[2], viewport[3]);
+            for (int i = 0; i < 4; i++) {
+                GLES30.glUniform4fv(GLES30.glGetUniformLocation(program, "con" + i), 1, constants, i * 4);
+            }
+        } else if (mode == UpscalingPolicy.Mode.SGSR1) {
+            GLES30.glUniform4fv(GLES30.glGetUniformLocation(program, "viewportInfo"), 1,
+                    SgsrConstants.viewport(width, height), 0);
+            GLES30.glUniform1f(GLES30.glGetUniformLocation(program, "edgeSharpness"),
+                    SgsrConstants.edgeSharpness(sharpness));
+        }
+    }
+
+    /**
+     * Frame generation, when the driver offers GL_QCOM_frame_extrapolation (otherwise the stream is shown as it is, with a line in
+     * the log): the decoded picture is also drawn into a plain texture, which the generator compares and extrapolates, and the
+     * first pass of the presenting program is made again to read a plain texture, for the generated frames.
+     */
+    private void initializeFrameGeneration(Context context, String extensions, int width, int height, int sharpness)
+            throws IOException {
+        if (!Pearl.supportsEs31(GLES30.glGetString(GLES30.GL_VERSION)) || !extensions.contains("GL_QCOM_frame_extrapolation")) {
+            LimeLog.info("Frame generation unavailable: the GPU driver has no frame extrapolation (GL_QCOM_frame_extrapolation)");
+            return;
+        }
+        FrameGenerator created = FrameGenerator.create(frameGenMultiplier);
+        if (created == null) {
+            LimeLog.info("Frame generation unavailable: the frame extrapolation entry point did not load");
+            return;
+        }
+        String vertex = shaderSource(context, "upscale.vert");
+        copyProgram = program(vertex, shaderSource(context, "bilinear.frag"));
+        GLES30.glUseProgram(copyProgram);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(copyProgram, "source"), 0);
+        copyTransformUniform = GLES30.glGetUniformLocation(copyProgram, "textureTransform");
+        // The same fragment shader reading a plain texture
+        String fragment = shaderSource(context, mode == UpscalingPolicy.Mode.FSR1 ? "easu.frag" :
+                mode == UpscalingPolicy.Mode.SGSR1 ? "sgsr.frag" : "bilinear.frag")
+                .replace("#extension GL_OES_EGL_image_external_essl3 : require", "")
+                .replace("samplerExternalOES", "sampler2D");
+        upscaleProgram2D = program(vertex, fragment);
+        GLES30.glUseProgram(upscaleProgram2D);
+        GLES30.glUniform1i(GLES30.glGetUniformLocation(upscaleProgram2D, "source"), 0);
+        transform2DUniform = GLES30.glGetUniformLocation(upscaleProgram2D, "textureTransform");
+        setModeUniforms(upscaleProgram2D, width, height, sharpness);
+        GLES30.glGenTextures(1, size, 0);
+        generationSource = size[0];
+        GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, generationSource);
+        textureParameters(GLES30.GL_TEXTURE_2D, GLES30.GL_LINEAR);
+        GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, pictureWidth, pictureHeight);
+        GLES30.glGenFramebuffers(1, size, 0);
+        generationFramebuffer = size[0];
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, generationFramebuffer);
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0,
+                GLES30.GL_TEXTURE_2D, generationSource, 0);
+        require(GLES30.glCheckFramebufferStatus(GLES30.GL_FRAMEBUFFER) == GLES30.GL_FRAMEBUFFER_COMPLETE,
+                "Frame generation framebuffer");
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+        require(GLES30.glGetError() == GLES30.GL_NO_ERROR, "Frame generation setup");
+        if (choreographer == null) choreographer = Choreographer.getInstance();
+        generator = created;
+        LimeLog.info("Frame generation on: up to " + frameGenMultiplier + " frames per game frame, display "
+                + (1e9 / nominalPeriodNs) + " Hz");
+    }
+
+    /** Frame generation must never take the stream down: it stops, the pictures keep coming. */
+    private void stopFrameGeneration(RuntimeException e) {
+        LimeLog.warning("Frame generation stopped: " + e);
+        FrameGenerator stopped = generator;
+        generator = null;
+        if (choreographer != null) choreographer.removeFrameCallback(generationTick);
+        generationScheduled = false;
+        if (stopped != null) stopped.close();
+        while (GLES30.glGetError() != GLES30.GL_NO_ERROR) { /* the generator's leftovers are not the presenter's */ }
+    }
+
+    /**
+     * The game's own frame rate (new pictures, without repeated frames) and the rate shown with the generated frames, per second
+     * since the previous call; null while frame generation is not running or on its first reading. Called by the statistics.
+     */
+    float[] takeFrameGenRates() {
+        FrameGenerator current = generator;
+        long now = System.nanoTime();
+        if (current == null) {
+            rateGenerator = null;
+            return null;
+        }
+        long pictures = current.pictures(), generated = current.generated();
+        float[] rates = null;
+        if (current == rateGenerator && now > rateAtNs) {
+            float seconds = (now - rateAtNs) / 1e9f;
+            float game = (pictures - ratePictures) / seconds;
+            rates = new float[] {game, game + (generated - rateGenerated) / seconds};
+        }
+        rateGenerator = current;
+        rateAtNs = now;
+        ratePictures = pictures;
+        rateGenerated = generated;
+        return rates;
     }
 
     /** The HUD mask texture on unit 1, empty until the host sends one. */
@@ -499,19 +650,140 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
                 // for: the shift is taken as it is drawn, and would miss the turn until then
                 if (drawnActive) presentNs = Math.min(presentNs, System.nanoTime());
             }
+            if (generator != null) {
+                int kind = analyseForGeneration();
+                FrameGenerator current = generator;
+                if (kind != FrameGenerator.NEW_PICTURE && current != null && current.paired()) {
+                    // A repeat of the game's previous picture gives its refresh to the next generated step; one with changed
+                    // details is shown when no step takes it
+                    if (current.hasStep()) scheduleGeneration();
+                    if (current.hasStep() || kind != FrameGenerator.UPDATE) {
+                        workStartNs = 0;
+                        return;
+                    }
+                }
+            }
             render(frame[3], presentNs);
+            if (generator != null && generator.hasStep()) scheduleGeneration();
         } catch (RuntimeException e) {
             LimeLog.warning("Upscaling frame failed: " + e);
             policy.fail(UpscalingPolicy.Reason.GPU_ERROR);
         }
     }
 
+    /**
+     * The latched picture into the generator's plain texture, and what the generator makes of it: a new picture of the game, a
+     * repeat, or a repeat with changed details. A generator that fails stops, and the picture is a new one.
+     */
+    private int analyseForGeneration() {
+        FrameGenerator current = generator;
+        try {
+            GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
+            GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, sourceTexture);
+            GLES30.glUseProgram(copyProgram);
+            GLES30.glUniformMatrix4fv(copyTransformUniform, 1, false, transform, 0);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, generationFramebuffer);
+            GLES30.glViewport(0, 0, pictureWidth, pictureHeight);
+            GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3);
+            int kind = current.onRealFrame(generationSource, pictureWidth, pictureHeight, frame[0], periodNs);
+            GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0);
+            int error = GLES30.glGetError();
+            if (error != GLES30.GL_NO_ERROR) throw new IllegalStateException("GL error 0x" + Integer.toHexString(error));
+            if (++generationLogFrames % 600 == 0) {
+                LimeLog.info("Frame generation: " + current.generated() + " generated (" + generationLate + " late, "
+                        + generationBusy + " GPU busy), " + current.repeats() + " repeated frames of " + generationLogFrames
+                        + "; changed cells " + current.recentChangedCells() + "; " + current.summary() + ", display "
+                        + Math.round(1e11 / periodNs) / 100f + " Hz");
+            }
+            return kind;
+        } catch (RuntimeException e) {
+            stopFrameGeneration(e);
+            return FrameGenerator.NEW_PICTURE;
+        }
+    }
+
+    private void scheduleGeneration() {
+        if (!generationScheduled && choreographer != null) {
+            generationScheduled = true;
+            choreographer.postFrameCallback(generationTick);
+        }
+    }
+
+    /**
+     * Every refresh between two pictures of the game: the step whose refresh this is (FrameGenerator.nextOffset), counted in display
+     * refreshes after the picture's display time. A refresh already gone, a draw in flight or a picture on its way drops a step (the
+     * display keeps the last image). The callbacks also give the display's real refresh period.
+     */
+    private void onGenerationTick(long frameTimeNanos) {
+        generationScheduled = false;
+        FrameGenerator current = generator;
+        if (closed || current == null || policy.getReason() != UpscalingPolicy.Reason.NONE) return;
+        long delta = frameTimeNanos - lastTickVsyncNs;
+        // Consecutive callbacks only: one the looper missed says nothing about the period
+        if (lastTickVsyncNs > 0 && periodNs > 0 && delta > periodNs / 2 && delta < periodNs * 3 / 2) {
+            periodNs = (periodNs * 15 + delta) / 16;
+        }
+        lastTickVsyncNs = frameTimeNanos;
+        if (!current.hasStep()) return;
+        long period = periodNs;
+        long nowNs = System.nanoTime();
+        while (current.hasStep() && lastPresentTargetNs + current.nextOffset() * period < nowNs) {
+            current.skipStep();
+            generationLate++;
+        }
+        if (!current.hasStep()) return;
+        // A step goes out with its own display time, queued up to two and a half refreshes ahead
+        if (lastPresentTargetNs + current.nextOffset() * period - frameTimeNanos > period * 5 / 2) {
+            scheduleGeneration();
+            return;
+        }
+        if (fence != 0 || frameAvailable || frames.oldestReleaseNs() != 0) {
+            current.skipStep();
+            generationBusy++;
+            if (current.hasStep()) scheduleGeneration();
+            return;
+        }
+        long targetNs = lastPresentTargetNs + current.nextOffset() * period;
+        try {
+            int image = current.generate();
+            workStartNs = nowNs;
+            pendingDrops = 0;
+            // The generated frames' cost is not the stream's added latency, which the policy watches
+            skipRecord = true;
+            render(-1, targetNs, image);
+            current.countPresented();
+        } catch (RuntimeException e) {
+            skipRecord = false;
+            workStartNs = 0;
+            stopFrameGeneration(e);
+            return;
+        }
+        if (current.hasStep()) scheduleGeneration();
+    }
+
     /** Draws the latched picture and presents it at presentNs; frameNumber is its host number, for Frame Warp. */
     private void render(long frameNumber, long presentNs) {
+        render(frameNumber, presentNs, 0);
+    }
+
+    /**
+     * As render(long, long), or with [image] (a plain texture the generator made) instead of the decoder's picture when it is not
+     * 0: the same passes read it, and what they present is not the picture on screen.
+     */
+    private void render(long frameNumber, long presentNs, int image) {
         GLES30.glActiveTexture(GLES30.GL_TEXTURE0);
-        GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, sourceTexture);
-        GLES30.glUseProgram(upscaleProgram);
-        GLES30.glUniformMatrix4fv(transformUniform, 1, false, transform, 0);
+        if (image != 0) {
+            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, image);
+            textureParameters(GLES30.GL_TEXTURE_2D, mode == UpscalingPolicy.Mode.FSR1 ? GLES30.GL_NEAREST : GLES30.GL_LINEAR);
+            GLES30.glUseProgram(upscaleProgram2D);
+            GLES30.glUniformMatrix4fv(transform2DUniform, 1, false, identity, 0);
+        } else {
+            GLES30.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, sourceTexture);
+            GLES30.glUseProgram(upscaleProgram);
+            GLES30.glUniformMatrix4fv(transformUniform, 1, false, transform, 0);
+            // Generated frames follow this picture's display time
+            if (generator != null) lastPresentTargetNs = Math.max(presentNs, System.nanoTime());
+        }
         if (frameWarp) applyWarp(frameNumber);
         GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, framebuffer);
         if (mode == UpscalingPolicy.Mode.FSR1) {
@@ -552,7 +824,8 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
             workStartNs = 0;
             // Includes handoff, GPU work, swap blocking and up to one polling interval.
             // This is a conservative frame-time estimate, not a scanout timestamp.
-            policy.recordFrame(elapsed, pendingDrops);
+            if (!skipRecord) policy.recordFrame(elapsed, pendingDrops);
+            skipRecord = false;
             // Latch the newest waiting texture only after the previous draw has completed.
             if (frameAvailable && policy.getReason() == UpscalingPolicy.Reason.NONE) drawFrame();
         } else if (status == GLES30.GL_WAIT_FAILED) {
@@ -610,7 +883,14 @@ final class GlesUpscaler implements AutoCloseable, SurfaceTexture.OnFrameAvailab
         closed = true;
         handler.post(() -> {
             handler.removeCallbacksAndMessages(null);
-            if (choreographer != null) choreographer.removeFrameCallback(warpRefresh);
+            if (choreographer != null) {
+                choreographer.removeFrameCallback(warpRefresh);
+                choreographer.removeFrameCallback(generationTick);
+            }
+            FrameGenerator stopped = generator;
+            generator = null;
+            // While the context is still current
+            if (stopped != null && display != EGL14.EGL_NO_DISPLAY) stopped.close();
             if (inputSurface != null) inputSurface.release();
             if (texture != null) texture.release();
             if (display != EGL14.EGL_NO_DISPLAY) {
