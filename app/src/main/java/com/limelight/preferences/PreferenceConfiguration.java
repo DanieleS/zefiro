@@ -108,6 +108,7 @@ public class PreferenceConfiguration {
     private static final String VRR_PACING_PREF_STRING = "checkbox_vrr_pacing";
     private static final String VRR_PACING_MODE_PREF_STRING = "list_vrr_pacing_mode";
     private static final String FRAME_PACING_PREF_STRING = "frame_pacing";
+    static final String PACING_ENGINE_PREF_STRING = "list_pacing_engine";
     static final String UPSCALING_PREF_STRING = "upscaling_mode";
     static final String UPSCALING_SHARPNESS_PREF_STRING = "upscaling_sharpness";
     static final String FRAME_GENERATION_PREF_STRING = "list_frame_generation";
@@ -285,6 +286,27 @@ public class PreferenceConfiguration {
     public static final int FRAME_PACING_CAP_FPS = 2;
     public static final int FRAME_PACING_MAX_SMOOTHNESS = 3;
 
+    // Which engine presents decoded frames: the frame pacing mode above as it always was, or
+    // the vsync timeline engine ported from Nightjar in its Smoothest or Lowest latency mode.
+    public static final int PACING_ENGINE_CURRENT = 0;
+    public static final int PACING_ENGINE_SMOOTHEST = 1;
+    public static final int PACING_ENGINE_LOWEST_LATENCY = 2;
+    static final String PACING_ENGINE_VALUE_CURRENT = "current";
+    static final String PACING_ENGINE_VALUE_SMOOTHEST = "smoothest";
+    static final String PACING_ENGINE_VALUE_LOWEST_LATENCY = "lowest-latency";
+    static final String DEFAULT_PACING_ENGINE = PACING_ENGINE_VALUE_CURRENT;
+
+    /** The engine of a stored {@code list_pacing_engine} value; anything unknown is the current one. */
+    public static int pacingEngineOf(String value) {
+        if (PACING_ENGINE_VALUE_SMOOTHEST.equals(value)) {
+            return PACING_ENGINE_SMOOTHEST;
+        }
+        if (PACING_ENGINE_VALUE_LOWEST_LATENCY.equals(value)) {
+            return PACING_ENGINE_LOWEST_LATENCY;
+        }
+        return PACING_ENGINE_CURRENT;
+    }
+
     public static final String RES_360P = "640x360";
     public static final String RES_480P = "854x480";
     public static final String RES_720P = "1280x720";
@@ -369,6 +391,8 @@ public class PreferenceConfiguration {
     // Present each frame at its RTP time + a learned delay (VrrPacing), instead of on arrival
     public boolean enableVrrPacing;
     public int vrrPacingMode;
+    // PACING_ENGINE_*: who times the release of decoded frames
+    public int pacingEngine;
     public boolean enableBackMenu;
     public boolean showOverlayZoomToggleButton;
 
@@ -1102,6 +1126,7 @@ private static int getFramePacingValue(Context context) {
         } catch (NumberFormatException e) {
             config.vrrPacingMode = 1;
         }
+        config.pacingEngine = pacingEngineOf(prefs.getString(PACING_ENGINE_PREF_STRING, DEFAULT_PACING_ENGINE));
         config.enableBackMenu = prefs.getBoolean(CHECKBOX_ENABLE_QUIT_DIALOG,true);
         config.showOverlayZoomToggleButton = prefs.getBoolean(CHECKBOX_SHOW_OVERLAY_ZOOM_TOGGLE_BUTTON, DEFAULT_SHOW_OVERLAY_TOGGLE_BUTTON);
         config.autoOrientation = prefs.getBoolean(CHECKBOX_AUTO_ORIENTATION,false);

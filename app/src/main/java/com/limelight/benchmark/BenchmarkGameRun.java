@@ -105,10 +105,12 @@ public final class BenchmarkGameRun {
         }
         // The benchmark measures the codecs and pacing modes it names, one run at a time:
         // nothing may change the bitrate mid-run, swap the codec for PyroWave, pace by the
-        // host's clock instead of the mode, or reconnect behind the measurement's back
+        // host's clock or the vsync timeline engine instead of the mode, or reconnect behind the
+        // measurement's back
         prefs.enableAdaptiveBitrate = false;
         prefs.enablePyroWave = false;
         prefs.enableVrrPacing = false;
+        prefs.pacingEngine = PreferenceConfiguration.PACING_ENGINE_CURRENT;
         prefs.autoReconnect = false;
     }
 

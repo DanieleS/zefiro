@@ -102,6 +102,14 @@
             android:summary="@string/summary_checkbox_forceTightThresholds"
             android:title="@string/title_checkbox_forceTightThresholds"
             app:iconSpaceReserved="false" />
+        <ListPreference
+            android:defaultValue="current"
+            android:entries="@array/pacing_engine_names"
+            android:entryValues="@array/pacing_engine_values"
+            android:key="list_pacing_engine"
+            android:summary="%s"
+            android:title="@string/title_list_pacing_engine"
+            app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat
             android:defaultValue="false"
             android:key="checkbox_vrr_pacing"
