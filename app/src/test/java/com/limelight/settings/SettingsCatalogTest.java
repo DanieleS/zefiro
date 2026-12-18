@@ -85,7 +85,7 @@ public class SettingsCatalogTest {
         // 155 with the stick outer deadzone.
         // 156 with the settings export / import entry.
         // 157 with the mute-in-background switch, 158 with the frame generation list.
-        // 159 with the pacing engine list, 160 once merged with the key main added meanwhile.
+        // 159 on main with the controller tester entry, 160 with the pacing engine list.
         assertEquals(160, catalogue.size());
     }
 

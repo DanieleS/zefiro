@@ -504,6 +504,11 @@
             android:summary="@string/summary_checkbox_gamepad_enable_battery_report"
             android:title="@string/title_checkbox_gamepad_enable_battery_report"
             app:iconSpaceReserved="false" />
+        <Preference
+            android:key="pref_controller_tester"
+            android:summary="@string/summary_pref_controller_tester"
+            android:title="@string/title_pref_controller_tester"
+            app:iconSpaceReserved="false" />
         <SwitchPreferenceCompat
             android:defaultValue="true"
             android:key="checkbox_enable_rumble"
