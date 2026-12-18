@@ -102,9 +102,9 @@ public class ControllerTestView extends View {
     public ControllerTestView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
         onSurface = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface);
-        accent = MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary);
+        accent = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorPrimary);
         muted = MaterialColors.getColor(this, com.google.android.material.R.attr.colorOutline);
-        warning = MaterialColors.getColor(this, com.google.android.material.R.attr.colorError);
+        warning = MaterialColors.getColor(this, androidx.appcompat.R.attr.colorError);
         float density = context.getResources().getDisplayMetrics().density;
         stroke.setStyle(Paint.Style.STROKE);
         stroke.setStrokeWidth(2 * density);
