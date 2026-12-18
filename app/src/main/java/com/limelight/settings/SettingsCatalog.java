@@ -126,6 +126,7 @@ public final class SettingsCatalog {
                             "checkbox_force_device_motion", "checkbox_device_motion_handheld"),
                     new Subgroup(R.string.settings_group_extras,
                             "checkbox_enable_joyconfix", "checkbox_gamepad_enable_battery_report"),
+                    new Subgroup(R.string.settings_group_controller_tester, "pref_controller_tester"),
                     new Subgroup(R.string.settings_group_rumble,
                             "checkbox_enable_rumble", "checkbox_vibrate_fallback",
                             "checkbox_enable_device_rumble", "seekbar_vibrate_fallback_strength")),
