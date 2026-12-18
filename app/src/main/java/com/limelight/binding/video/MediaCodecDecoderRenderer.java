@@ -768,27 +768,51 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             if (currentHdrMode != null) upscaler.setHdrMode(currentHdrMode, currentHdrMetadata);
             return;
         }
-        if (prefs.upscalingMode == UpscalingPolicy.Mode.OFF || prefs.renderMode != 0 ||
+        // Frame generation presents through the same GPU path, bilinear when upscaling is off, in SDR only
+        int frameGeneration = prefs.frameGeneration > 1 && renderTarget != null && panelHz > 1 &&
+                (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) == 0 && !Boolean.TRUE.equals(currentHdrMode) &&
+                !PyroWaveSupport.isPyroWave(videoFormat) ? prefs.frameGeneration : 1;
+        if ((prefs.upscalingMode == UpscalingPolicy.Mode.OFF && frameGeneration <= 1) || prefs.renderMode != 0 ||
                 Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
             // The 3D render modes hand the decoder a surface of their own, which stays direct
             upscalingPolicy.fail(UpscalingPolicy.Reason.DISABLED);
             return;
         }
-        if (renderWidth <= 0 || renderHeight <= 0 || renderTarget == null) {
+        if (frameGeneration <= 1 && (renderWidth <= 0 || renderHeight <= 0 || renderTarget == null)) {
             upscalingPolicy.fail(UpscalingPolicy.Reason.NO_UPSCALE);
             return;
         }
         boolean stretch = prefs.videoScaleMode == PreferenceConfiguration.ScaleMode.STRETCH;
-        int[] viewport = UpscalingPolicy.viewport(initialWidth, initialHeight, renderWidth, renderHeight, stretch);
-        UpscalingPolicy.Reason reason = UpscalingPolicy.unavailableReason(prefs.upscalingMode,
-                initialWidth, initialHeight, viewport[2], viewport[3],
-                (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
-                PyroWaveSupport.isPyroWave(videoFormat), true);
+        UpscalingPolicy.Mode mode = prefs.upscalingMode == UpscalingPolicy.Mode.OFF ?
+                UpscalingPolicy.Mode.BILINEAR : prefs.upscalingMode;
+        UpscalingPolicy.Reason reason = UpscalingPolicy.Reason.NO_UPSCALE;
+        if (renderWidth > 0 && renderHeight > 0) {
+            int[] viewport = UpscalingPolicy.viewport(initialWidth, initialHeight, renderWidth, renderHeight, stretch);
+            reason = UpscalingPolicy.unavailableReason(mode,
+                    initialWidth, initialHeight, viewport[2], viewport[3],
+                    (videoFormat & MoonBridge.VIDEO_FORMAT_MASK_10BIT) != 0,
+                    PyroWaveSupport.isPyroWave(videoFormat), true);
+        }
+        if (frameGeneration > 1 && reason == UpscalingPolicy.Reason.NO_UPSCALE) {
+            // Nothing to upscale, but the frames between are still made: the picture is drawn plainly
+            mode = UpscalingPolicy.Mode.BILINEAR;
+            reason = UpscalingPolicy.Reason.NONE;
+        }
         upscalingPolicy.fail(reason);
         if (reason == UpscalingPolicy.Reason.NONE) {
-            upscaler = new GlesUpscaler(context, renderTarget, prefs.upscalingMode, initialWidth, initialHeight,
-                    stretch, prefs.upscalingSharpness, upscalingPolicy);
-            if (upscalingPolicy.getReason() != UpscalingPolicy.Reason.NONE) closeUpscaler();
+            upscaler = new GlesUpscaler(context, renderTarget, mode, initialWidth, initialHeight,
+                    stretch, prefs.upscalingSharpness, upscalingPolicy, null, false, null, false,
+                    frameGeneration, panelHz);
+            if (upscalingPolicy.getReason() != UpscalingPolicy.Reason.NONE) {
+                closeUpscaler();
+            } else if (prefs.upscalingMode == UpscalingPolicy.Mode.OFF && !upscaler.generatesFrames()) {
+                // Only frame generation asked for this path and the GPU cannot do it: the stream stays direct
+                LimeLog.info("Frame generation unavailable on this GPU; the stream stays direct");
+                GlesUpscaler unused = upscaler;
+                upscaler = null;
+                unused.close();
+                upscalingPolicy.fail(UpscalingPolicy.Reason.DISABLED);
+            }
         } else {
             notifyUpscalingFallback();
         }
@@ -892,6 +916,22 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
 
     // The perf log's upscaling lines, or an empty string when the setting is off
     private String upscalingStats() {
+        String generation = frameGenerationStats();
+        String upscaling = upscalingModeStats();
+        return upscaling.isEmpty() ? generation : generation.isEmpty() ? upscaling : upscaling + '\n' + generation;
+    }
+
+    // The overlay's frame generation line while it runs: the game's own rate and the rate shown, or empty
+    private String frameGenerationStats() {
+        GlesUpscaler presenter = upscaler;
+        float[] rates = presenter != null ? presenter.takeFrameGenRates() : null;
+        if (rates == null) return "";
+        java.util.Locale us = java.util.Locale.US;
+        return context.getString(R.string.perf_overlay_frame_generation,
+                String.format(us, "%.0f", rates[0]), String.format(us, "%.0f", rates[1]));
+    }
+
+    private String upscalingModeStats() {
         UpscalingPolicy policy = upscalingPolicy;
         if (packing != null) {
             return "Packed full chroma (GPU reconstruction, coded " + initialWidth + "x" + initialHeight + ")";

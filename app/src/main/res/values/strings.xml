@@ -1145,6 +1145,13 @@
     <string name="upscaling_last_timing">Last GPU path estimate: %1$s</string>
 
     <!-- Frame Warp -->
+    <string name="title_frame_generation">Frame generation</string>
+    <string name="frame_generation_off">Off</string>
+    <string name="frame_generation_2x">2×</string>
+    <string name="frame_generation_3x">3×</string>
+    <string name="frame_generation_4x">4×</string>
+    <string name="summary_frame_generation">Fills a high-refresh display between the frames of a lower-rate game (a 30 fps game in a 60 fps stream on a 120 Hz screen) with frames the GPU predicts from the two newest pictures. It adds no waiting for a frame and no load on the PC, but it costs GPU time and heat on this device. Needs a Qualcomm Adreno GPU with the frame extrapolation extension (GL_QCOM_frame_extrapolation); other devices show the stream as it is. Fast, sudden motion can show distortions. SDR only: HDR/10-bit, full chroma, PyroWave, Frame Warp and the 3D render modes keep their own output. It uses the GPU path of client-side upscaling (bilinear when upscaling is off), with the same fallbacks. Applies when the next stream starts.</string>
+    <string name="perf_overlay_frame_generation">Frame generation: game %1$s fps · shown %2$s fps</string>
     <string name="title_frame_warp">Frame Warp</string>
     <string name="summary_frame_warp">Shows each camera turn on the next display refresh by shifting the picture by the mouse or right stick movement the PC has not drawn yet, while the crosshair and HUD stay put. Needs a PC that offers Frame Warp and a first-person game; the PC learns the game\'s camera first. Not used with HDR or full chroma. It replaces client-side upscaling while it runs. Applies when the next stream starts.</string>
     <string name="frame_warp_replaces_upscaling">Frame Warp draws the picture itself, so client-side upscaling is off for this stream.</string>
