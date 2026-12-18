@@ -31,6 +31,7 @@ import android.annotation.TargetApi;
 import android.app.Activity;
 import android.app.ActivityManager;
 import android.content.Context;
+import android.hardware.display.DisplayManager;
 import android.media.MediaCodec;
 import android.os.Bundle;
 import android.media.MediaCodecInfo;
@@ -544,6 +545,16 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private long lastRenderedFrameTimeNanos;
     private HandlerThread choreographerHandlerThread;
     private Handler choreographerHandler;
+
+    // The vsync timeline pacing engine (Smoothest or Lowest latency), null when the frame pacing mode
+    // presents as ever. It replaces the mode for the frames of a stream shown straight to the display;
+    // host-clock pacing, PyroWave and the GPU upscaler keep their own timing.
+    private volatile VsyncPacer enginePacer;
+    private final PacingCadenceGuard cadenceGuard = new PacingCadenceGuard();
+    private DisplayManager.DisplayListener engineDisplayListener;
+    // Android 13 and newer: the vsync callback that carries SurfaceFlinger's frame timeline
+    private Object frameTimelineCallback;
+    private volatile long engineAppVsyncOffsetNs;
 
     private int numSpsIn;
     private int numPpsIn;
@@ -1385,10 +1396,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         // Let the codec discard frames that are already late instead of queueing delay. Not in the
-        // modes that promise to never drop a frame.
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
-                && prefs.framePacing != PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS
-                && prefs.framePacing != PreferenceConfiguration.FRAME_PACING_CAP_FPS) {
+        // modes that promise to never drop a frame. With the vsync timeline engine its mode decides.
+        VsyncPacer engine = enginePacer;
+        boolean neverDrop = engine != null ? engine.isSmoothest() :
+                prefs.framePacing == PreferenceConfiguration.FRAME_PACING_MAX_SMOOTHNESS
+                        || prefs.framePacing == PreferenceConfiguration.FRAME_PACING_CAP_FPS;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !neverDrop) {
             videoFormat.setInteger(MediaFormat.KEY_ALLOW_FRAME_DROP, 1);
         }
 
@@ -1793,7 +1806,51 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
 
         setupUpscaling();
+        setupPacingEngine();
         return initializeDecoder(false);
+    }
+
+    // Turns the vsync timeline pacing engine on for this stream when the user picked one and nothing
+    // that paces by itself is in the way
+    private void setupPacingEngine() {
+        enginePacer = null;
+        if (prefs == null || prefs.pacingEngine == PreferenceConfiguration.PACING_ENGINE_CURRENT) {
+            return;
+        }
+        if (vrrPacing != null) {
+            LimeLog.info("Vsync timeline pacing is off: host-clock pacing paces this stream");
+            return;
+        }
+        if (upscaler != null) {
+            LimeLog.info("Vsync timeline pacing is off: the upscaler presents this stream");
+            return;
+        }
+        boolean smoothest = prefs.pacingEngine == PreferenceConfiguration.PACING_ENGINE_SMOOTHEST;
+        enginePacer = new VsyncPacer(smoothest, targetFps * 1000);
+        LimeLog.info("Vsync timeline pacing: " + (smoothest ? "Smoothest" : "Lowest latency"));
+    }
+
+    // The display's refresh and presentation deadline, for the pacing engine. Choreographer thread.
+    private void updateEngineDisplayTiming() {
+        VsyncPacer pacer = enginePacer;
+        if (pacer == null) {
+            return;
+        }
+        Display display = activity.getWindowManager().getDefaultDisplay();
+        float refreshHz = display.getRefreshRate();
+        long intervalNs = refreshHz > 1f ? (long) (1000000000.0 / refreshHz) : 0;
+        engineAppVsyncOffsetNs = display.getAppVsyncOffsetNanos();
+        pacer.setDisplayTiming(intervalNs, display.getPresentationDeadlineNanos());
+        cadenceGuard.onStreamOrDisplayCadence(targetFps * 1000, intervalNs);
+    }
+
+    // Everything the pacing engine planned is stale after the codec was flushed or restarted
+    private void resetEnginePacing() {
+        VsyncPacer pacer = enginePacer;
+        if (pacer != null) {
+            pacer.onCodecReset();
+        }
+        cadenceGuard.onFlushOrReset();
     }
 
     // All threads that interact with the MediaCodec instance must call this function regularly!
@@ -1929,6 +1986,8 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                         return true;
                     }
                 }
+
+                resetEnginePacing();
 
                 // Wake all quiesced threads and allow them to begin work again
                 codecRecoveryThreadQuiescedFlags = 0;
@@ -2160,6 +2219,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // Learn the display cadence from the callbacks we already get
         vsyncTargeter.noteVsync(frameTimeNanos);
 
+        // The pacing engine presents from the renderer thread: this callback only tracks the display
+        VsyncPacer pacer = enginePacer;
+        if (pacer != null && upscaler == null) {
+            pacer.onVsync(frameTimeNanos, engineAppVsyncOffsetNs);
+            doCodecRecoveryIfRequired(CR_FLAG_CHOREOGRAPHER);
+            postVsyncCallback();
+            return;
+        }
+
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             frameTimeNanos -= activity.getWindowManager().getDefaultDisplay().getAppVsyncOffsetNanos();
         }
@@ -2242,7 +2310,75 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         doCodecRecoveryIfRequired(CR_FLAG_CHOREOGRAPHER);
 
         // Request another callback for next frame
-        Choreographer.getInstance().postFrameCallback(this);
+        postVsyncCallback();
+    }
+
+    /**
+     * Android 13 and newer: the vsync with SurfaceFlinger's own timeline for it, which the pacing
+     * engine takes the grid and the latch deadline from instead of the display's fixed values.
+     */
+    private void onFrameTimeline(long frameTimeNanos, long expectedPresentNs, long deadlineNs) {
+        if (stopping) {
+            return;
+        }
+        VsyncPacer pacer = enginePacer;
+        if (pacer == null || upscaler != null) {
+            doFrame(frameTimeNanos);
+            return;
+        }
+        vsyncTargeter.noteVsync(frameTimeNanos);
+        pacer.onFrameTimeline(frameTimeNanos, expectedPresentNs, deadlineNs, engineAppVsyncOffsetNs);
+        doCodecRecoveryIfRequired(CR_FLAG_CHOREOGRAPHER);
+        postVsyncCallback();
+    }
+
+    /** Asks for the next vsync, with its frame timeline on Android 13 and newer. Choreographer thread only. */
+    private void postVsyncCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && enginePacer != null) {
+            if (frameTimelineCallback == null) {
+                frameTimelineCallback = FrameTimelineCallback.create(this);
+            }
+            FrameTimelineCallback.post(frameTimelineCallback);
+        } else {
+            Choreographer.getInstance().postFrameCallback(this);
+        }
+    }
+
+    /** Cancels the vsync request. Choreographer thread only. */
+    private void removeVsyncCallback() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU && frameTimelineCallback != null) {
+            FrameTimelineCallback.remove(frameTimelineCallback);
+        }
+        Choreographer.getInstance().removeFrameCallback(this);
+    }
+
+    /** Android 13's vsync callback, kept apart so older versions never load its types. */
+    @TargetApi(Build.VERSION_CODES.TIRAMISU)
+    private static final class FrameTimelineCallback implements Choreographer.VsyncCallback {
+        private final MediaCodecDecoderRenderer renderer;
+
+        private FrameTimelineCallback(MediaCodecDecoderRenderer renderer) {
+            this.renderer = renderer;
+        }
+
+        static Object create(MediaCodecDecoderRenderer renderer) {
+            return new FrameTimelineCallback(renderer);
+        }
+
+        static void post(Object callback) {
+            Choreographer.getInstance().postVsyncCallback((FrameTimelineCallback) callback);
+        }
+
+        static void remove(Object callback) {
+            Choreographer.getInstance().removeVsyncCallback((FrameTimelineCallback) callback);
+        }
+
+        @Override
+        public void onVsync(Choreographer.FrameData data) {
+            Choreographer.FrameTimeline timeline = data.getPreferredFrameTimeline();
+            renderer.onFrameTimeline(data.getFrameTimeNanos(), timeline.getExpectedPresentationTimeNanos(),
+                    timeline.getDeadlineNanos());
+        }
     }
 
     /**
@@ -2295,8 +2431,116 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         }
     }
 
+    /**
+     * One step of the vsync timeline pacing engine: takes the next decoded output and hands it to
+     * SurfaceFlinger at the time the engine gives it. Lowest latency shows the newest output ready
+     * at once; Smoothest shows every frame in order, each at its turn, and only catches up past a
+     * frame that has waited far too long or a queue that sustained residency says is behind.
+     */
+    private void renderEnginePaced(VsyncPacer pacer, BufferInfo info) {
+        try {
+            int outIndex = videoDecoder.dequeueOutputBuffer(info, getOutputDequeueTimeoutUs());
+            if (outIndex >= 0) {
+                final long workStartNs = System.nanoTime();
+                final boolean smoothest = pacer.isSmoothest();
+                final int fpsMilliHz = targetFps * 1000;
+                long ptsUs = info.presentationTimeUs;
+                benchmarkDequeued(outIndex);
+                notePtsForBuffer(outIndex, ptsUs);
+                numFramesOut++;
+
+                if (cadenceGuard.consumePendingFlush()) {
+                    pacer.onCodecReset();
+                }
+
+                int lastIndex = outIndex;
+                int drained = 0;
+                // Whatever is still queued behind this output is older than a newer one; each mode
+                // decides whether that is worth skipping
+                while (!stopping && codecRecoveryType.get() == CR_RECOVERY_TYPE_NONE
+                        && FramePacingPolicy.hasOutputDrainTimeRemaining(System.nanoTime() - workStartNs, fpsMilliHz)
+                        && FramePacingPolicy.shouldDrainOutput(!smoothest, enqueueNsOf(ptsUs),
+                                System.nanoTime(), fpsMilliHz, drained)) {
+                    int newer = videoDecoder.dequeueOutputBuffer(info, 0);
+                    if (newer == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                        engineOutputFormatChanged();
+                        break;
+                    }
+                    if (newer < 0) {
+                        break;
+                    }
+                    videoDecoder.releaseOutputBuffer(lastIndex, false);
+                    lastIndex = newer;
+                    ptsUs = info.presentationTimeUs;
+                    benchmarkDequeued(lastIndex);
+                    notePtsForBuffer(lastIndex, ptsUs);
+                    numFramesOut++;
+                    drained++;
+                }
+
+                long nowNs = System.nanoTime();
+                if (smoothest && drained == 0) {
+                    // On a refresh that is no whole multiple of the stream's rate, sustained
+                    // residency is bled one frame at a time. A frame is behind this one if more
+                    // went in than came out, less the one still in the decoder.
+                    long enqueueNs = enqueueNsOf(ptsUs);
+                    PacingCadenceGuard.Action action = cadenceGuard.evaluateResidency(
+                            enqueueNs > 0 ? nowNs - enqueueNs : 0, FramePacingPolicy.frameIntervalNs(fpsMilliHz),
+                            pacer.intervalNs(), Math.max(0, numFramesIn - numFramesOut - 1), true);
+                    if (action == PacingCadenceGuard.Action.FLUSH_STALE_CADENCE) {
+                        pacer.onCodecReset();
+                    } else if (action == PacingCadenceGuard.Action.TRIM_ONE_FRAME) {
+                        videoDecoder.releaseOutputBuffer(lastIndex, false);
+                        return;
+                    }
+                }
+
+                long displayAtNs = pacer.displayNs(nowNs);
+                if (displayAtNs == 0L && upscaler == null) {
+                    // No grid to aim at: release as ever. Not a zero timestamp, which some
+                    // decoders take for an epoch-0 time and then report no render events.
+                    videoDecoder.releaseOutputBuffer(lastIndex, true);
+                    benchmarkPresented(lastIndex, nowNs);
+                } else {
+                    releaseOutputFrame(lastIndex, displayAtNs == 0L ? nowNs : displayAtNs);
+                }
+                activeWindowVideoStats.totalFramesRendered++;
+                updateDecodeLatencyStats(ptsUs);
+
+                PerformanceBoostManager boost = perfBoostManager;
+                if (boost != null) {
+                    boost.reportActualWorkDuration(System.nanoTime() - workStartNs);
+                }
+            }
+            else if (outIndex == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) {
+                engineOutputFormatChanged();
+            }
+        } catch (IllegalStateException e) {
+            handleDecoderException(e);
+        } finally {
+            checkUpscaling();
+            doCodecRecoveryIfRequired(CR_FLAG_RENDER_THREAD);
+        }
+    }
+
+    private void engineOutputFormatChanged() {
+        LimeLog.info("Output format changed");
+        outputFormat = videoDecoder.getOutputFormat();
+        LimeLog.info("New output format: " + outputFormat);
+        checkUpscalingOutputFormat();
+    }
+
+    // When the frame with this PTS went into the decoder, 0 when it is not known (or was pruned)
+    private long enqueueNsOf(long ptsUs) {
+        synchronized (enqueueNsByPtsUs) {
+            Long enqueueNs = enqueueNsByPtsUs.get(ptsUs);
+            return enqueueNs != null ? enqueueNs : 0L;
+        }
+    }
+
     private void startChoreographerThread() {
-        if (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED || vrrPacing != null) {
+        final boolean engine = enginePacer != null;
+        if (!engine && (prefs.framePacing != PreferenceConfiguration.FRAME_PACING_BALANCED || vrrPacing != null)) {
             // Not using Choreographer in this pacing mode
             return;
         }
@@ -2306,11 +2550,27 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         choreographerHandlerThread.start();
 
         // Start the frame callbacks
-        choreographerHandler = new Handler(choreographerHandlerThread.getLooper());
-        choreographerHandler.post(new Runnable() {
+        final Handler handler = new Handler(choreographerHandlerThread.getLooper());
+        choreographerHandler = handler;
+        handler.post(new Runnable() {
             @Override
             public void run() {
-                Choreographer.getInstance().postFrameCallback(MediaCodecDecoderRenderer.this);
+                if (engine) {
+                    // The engine follows the display's mode changes as well as its vsync
+                    engineDisplayListener = new DisplayManager.DisplayListener() {
+                        @Override public void onDisplayAdded(int displayId) { }
+                        @Override public void onDisplayRemoved(int displayId) { }
+                        @Override public void onDisplayChanged(int displayId) {
+                            if (activity.getWindowManager().getDefaultDisplay().getDisplayId() == displayId) {
+                                updateEngineDisplayTiming();
+                            }
+                        }
+                    };
+                    ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE))
+                            .registerDisplayListener(engineDisplayListener, handler);
+                    updateEngineDisplayTiming();
+                }
+                postVsyncCallback();
             }
         });
     }
@@ -2345,6 +2605,11 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     final VrrPacing vrr = vrrPacing;
                     if (vrr != null) {
                         renderVrrPaced(vrr, info);
+                        continue;
+                    }
+                    final VsyncPacer engine = enginePacer;
+                    if (engine != null && upscaler == null) {
+                        renderEnginePaced(engine, info);
                         continue;
                     }
 
@@ -2642,8 +2907,15 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
                     // Don't allow any further messages to be queued
                     choreographerHandlerThread.quit();
 
+                    DisplayManager.DisplayListener displayListener = engineDisplayListener;
+                    if (displayListener != null) {
+                        engineDisplayListener = null;
+                        ((DisplayManager) context.getSystemService(Context.DISPLAY_SERVICE))
+                                .unregisterDisplayListener(displayListener);
+                    }
+
                     // Deregister the frame callback (if registered)
-                    Choreographer.getInstance().removeFrameCallback(MediaCodecDecoderRenderer.this);
+                    removeVsyncCallback();
                 }
             });
         }
@@ -3702,6 +3974,10 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             str += "Average end-to-end client latency: "+renderer.getAverageEndToEndLatency()+"ms"+DELIMITER;
             str += "Average hardware decoder latency: "+renderer.getAverageDecoderLatency()+"ms"+DELIMITER;
             str += "Frame pacing mode: "+renderer.prefs.framePacing+DELIMITER;
+            VsyncPacer pacingEngine = renderer.enginePacer;
+            if (pacingEngine != null) {
+                str += "Vsync timeline pacing: "+(pacingEngine.isSmoothest() ? "Smoothest" : "Lowest latency")+DELIMITER;
+            }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
                 if (originalException instanceof CodecException) {
