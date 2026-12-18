@@ -450,6 +450,14 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat {
             });
         }
 
+        Preference controllerTester = findPreference("pref_controller_tester");
+        if (controllerTester != null) {
+            controllerTester.setOnPreferenceClickListener(preference -> {
+                startActivity(new Intent(requireActivity(), ControllerTestActivity.class));
+                return true;
+            });
+        }
+
         Preference backup = findPreference("backup_export_import");
         if (backup != null) {
             backup.setOnPreferenceClickListener(preference -> {

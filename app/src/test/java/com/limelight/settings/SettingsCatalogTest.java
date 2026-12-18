@@ -85,7 +85,8 @@ public class SettingsCatalogTest {
         // 155 with the stick outer deadzone.
         // 156 with the settings export / import entry.
         // 157 with the mute-in-background switch, 158 with the frame generation list.
-        assertEquals(158, catalogue.size());
+        // 159 with the controller tester entry.
+        assertEquals(159, catalogue.size());
     }
 
     @Test

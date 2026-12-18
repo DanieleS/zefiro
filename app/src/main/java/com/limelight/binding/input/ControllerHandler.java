@@ -1088,6 +1088,8 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
 
         context.vendorId = dev.getVendorId();
         context.productId = dev.getProductId();
+        context.buttonMap = ControllerButtonMap.load(activityContext,
+                ControllerButtonMap.deviceKey(context.vendorId, context.productId, devName));
 
         // These aren't always present in the Android key layout files, so they won't show up
         // in our normal InputDevice.hasKeys() probing.
@@ -2042,6 +2044,19 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
     private boolean isSwappingSelectAndTouchpad(InputDeviceContext context) {
         // Only for controllers without a touchpad that we're presenting as a PS controller
         return prefConfig.swapSelectAndTouchpad && context.needsClickpadEmulation;
+    }
+
+    // The user's mapping for this controller, else the face button flip. A mapping is final, so
+    // the flip does not undo it. Returns REMAP_CONSUME for a button mapped to disabled.
+    private int applyButtonMap(InputDeviceContext context, int keyCode) {
+        int mapped = context.buttonMap.map(keyCode);
+        if (mapped == ControllerButtonMap.DISABLED) {
+            return REMAP_CONSUME;
+        }
+        if (mapped != ControllerButtonMap.UNMAPPED) {
+            return mapped;
+        }
+        return prefConfig.flipFaceButtons ? handleFlipFaceButtons(keyCode) : keyCode;
     }
 
     private int handleFlipFaceButtons(int keyCode) {
@@ -3147,8 +3162,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return (keyCode == REMAP_CONSUME);
         }
 
-        if (prefConfig.flipFaceButtons) {
-            keyCode = handleFlipFaceButtons(keyCode);
+        keyCode = applyButtonMap(context, keyCode);
+        if (keyCode < 0) {
+            return (keyCode == REMAP_CONSUME);
         }
 
         // Select sends the clickpad, and the Select+LB combo sends Select instead
@@ -3413,8 +3429,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
             return (keyCode == REMAP_CONSUME);
         }
 
-        if (prefConfig.flipFaceButtons) {
-            keyCode = handleFlipFaceButtons(keyCode);
+        keyCode = applyButtonMap(context, keyCode);
+        if (keyCode < 0) {
+            return (keyCode == REMAP_CONSUME);
         }
 
         // Select sends the clickpad, and the Select+LB combo sends Select instead
@@ -3982,6 +3999,9 @@ public class ControllerHandler implements InputManager.InputDeviceListener, UsbD
         public short accelReportRateHz;
 
         public InputDevice inputDevice;
+
+        // The user's button remapping for this controller model (Settings > Controller tester)
+        public ControllerButtonMap buttonMap = new ControllerButtonMap();
 
         public boolean hasRgbLed;
         public LightsManager.LightsSession lightsSession;
