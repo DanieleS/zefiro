@@ -1,5 +1,6 @@
 package com.limelight.binding.video;
 
+import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Choreographer;
@@ -20,11 +21,12 @@ import java.util.Locale;
  *
  * Runs on the main thread. The display mode may still be switching when the stream starts: the
  * meter waits for the mode Game asked for, and a measurement that doesn't fit one steady rate is
- * retried.
+ * retried. A rate measured over an earlier stream in the same mode is closer, so that's used
+ * when there is one and it agrees, or when the vsyncs never settle (DisplayRefreshRates).
  */
 public class DisplayRefreshMeter implements Choreographer.FrameCallback {
     public interface Listener {
-        // Measured refresh rate, or 0 if it couldn't be measured
+        // The refresh rate to go by, or 0 if it couldn't be measured
         void onMeasured(double refreshHz);
     }
 
@@ -36,6 +38,7 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
     // Enough for 0.5 s at 240 Hz, with room to spare
     private static final int MAX_SAMPLES = 256;
 
+    private final Context context;
     private final Display display;
     private final float expectedHz;
     private final Listener listener;
@@ -48,7 +51,8 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
     private boolean waitingForMode;
     private boolean done;
 
-    private DisplayRefreshMeter(Display display, float expectedHz, Listener listener) {
+    private DisplayRefreshMeter(Context context, Display display, float expectedHz, Listener listener) {
+        this.context = context.getApplicationContext();
         this.display = display;
         this.expectedHz = expectedHz;
         this.listener = listener;
@@ -59,8 +63,8 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
      * the stream asked for; 0 for whatever it runs at). The listener is called there exactly
      * once, unless cancelled.
      */
-    public static DisplayRefreshMeter measure(Display display, float expectedHz, Listener listener) {
-        DisplayRefreshMeter meter = new DisplayRefreshMeter(display, expectedHz, listener);
+    public static DisplayRefreshMeter measure(Context context, Display display, float expectedHz, Listener listener) {
+        DisplayRefreshMeter meter = new DisplayRefreshMeter(context, display, expectedHz, listener);
         meter.startAttempt();
         meter.handler.postDelayed(() -> {
             if (!meter.done) {
@@ -71,7 +75,7 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
                 else {
                     LimeLog.warning("Display refresh measurement timed out");
                 }
-                meter.finish(0);
+                meter.finish(meter.waitingForMode ? 0 : meter.lastKnownHz());
             }
         }, TIMEOUT_MS);
         return meter;
@@ -211,7 +215,8 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
         double hz = Math.abs(display.getRefreshRate() - nominalHz) > nominalHz * 0.01 ?
                 0 : fitRefreshHz(frameTimes, frameCount, nominalHz);
         if (hz > 0) {
-            finish(hz);
+            LimeLog.info(String.format(Locale.ROOT, "Measured display refresh rate: %.4f Hz (nominal %.3f Hz)", hz, nominalHz));
+            finish(DisplayRefreshRates.choose(context, DisplayRefreshRates.key(display), hz));
             return;
         }
         logRejectedAttempt();
@@ -219,8 +224,8 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
             startAttempt();
         }
         else {
-            LimeLog.warning("Display refresh rate didn't settle; not measured");
-            finish(0);
+            LimeLog.warning("Display refresh rate didn't settle");
+            finish(lastKnownHz());
         }
     }
 
@@ -242,14 +247,20 @@ public class DisplayRefreshMeter implements Choreographer.FrameCallback {
                 nominalHz, display.getRefreshRate(), min / 1e6, max / 1e6, worst / 1e6));
     }
 
+    // The rate remembered for the display's current mode, or 0
+    private double lastKnownHz() {
+        double hz = DisplayRefreshRates.last(context, DisplayRefreshRates.key(display));
+        if (hz > 0) {
+            LimeLog.warning(String.format(Locale.ROOT, "Using %.4f Hz from last time", hz));
+        }
+        return hz;
+    }
+
     private void finish(double hz) {
         if (done) {
             return;
         }
         cancel();
-        if (hz > 0) {
-            LimeLog.info(String.format(Locale.ROOT, "Measured display refresh rate: %.4f Hz (nominal %.3f Hz)", hz, nominalHz));
-        }
         listener.onMeasured(hz);
     }
 }

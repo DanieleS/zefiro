@@ -31,6 +31,7 @@ import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardControlle
 import com.limelight.binding.input.virtual_controller.keyboard.KeyBoardLayoutController;
 import com.limelight.binding.video.CrashListener;
 import com.limelight.binding.video.DisplayRefreshMeter;
+import com.limelight.binding.video.DisplayRefreshTracker;
 import com.limelight.binding.video.DecoderParking;
 import com.limelight.binding.video.UpscalingPolicy;
 import com.limelight.binding.video.MediaCodecDecoderRenderer;
@@ -366,6 +367,9 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     private float desiredRefreshRate;
     private StreamConfiguration streamConfig;
     private DisplayRefreshMeter refreshMeter;
+    // Measures the display's refresh rate over the stream, for the next one (DisplayRefreshRates)
+    private DisplayRefreshTracker refreshTracker;
+    private Display streamRefreshDisplay;
     // Asking whether to stream at a frame rate that doesn't divide the refresh rate
     private AlertDialog refreshMismatchDialog;
     private boolean measureRefreshRate;
@@ -1294,6 +1298,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
         //streamContainer.getHolder().addCallback(this);
 
         final Display streamDisplay = currentDisplay;
+        streamRefreshDisplay = streamDisplay;
         // In the AI 3D render modes this is called on the GLSurfaceView's GL thread, which has no
         // Looper for the refresh meter's Choreographer. Hop to the main thread, which also keeps
         // attemptedConnection and refreshMeter in step with surfaceDestroyed().
@@ -1309,7 +1314,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 // host can be asked for a frame rate that lines up with our vsyncs
                 if (measureRefreshRate) {
                     LimeLog.info("Surface is available, measuring the display refresh rate...");
-                    refreshMeter = DisplayRefreshMeter.measure(streamDisplay, desiredRefreshRate, refreshHz -> {
+                    refreshMeter = DisplayRefreshMeter.measure(this, streamDisplay, desiredRefreshRate, refreshHz -> {
                         refreshMeter = null;
                         confirmRefreshRateThenConnect(streamDisplay, refreshHz);
                     });
@@ -5317,6 +5322,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             connecting = connected = false;
             updatePipAutoEnter();
 
+            // Saves the rate measured over the stream, for the next one
+            if (refreshTracker != null) {
+                refreshTracker.stop();
+                refreshTracker = null;
+            }
+
             controllerHandler.stop();
 
             // The host is about to drop the session; a bitrate change now would only fail.
@@ -5691,6 +5702,10 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
                 }
 
                 updatePipAutoEnter();
+
+                if (refreshTracker == null && streamRefreshDisplay != null) {
+                    refreshTracker = DisplayRefreshTracker.start(Game.this, streamRefreshDisplay);
+                }
 
                 // Report attached gamepads to the host now instead of on their first input
                 controllerHandler.announceAttachedControllers();
