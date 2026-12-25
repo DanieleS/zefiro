@@ -162,6 +162,13 @@ public class StreamPreferencesFragment extends PreferenceFragmentCompat {
     private void addNativeResolutionEntry(int nativeWidth, int nativeHeight, boolean clearOfCutout, boolean portrait, boolean is_custom) {
         ListPreference pref = (ListPreference) findPreference(PreferenceConfiguration.RESOLUTION_PREF_STRING);
 
+        // A display's own odd side is offered one pixel smaller: that is what the stream asks the PC for.
+        // A typed custom size stays as typed, so the stored choice still matches; the stream rounds it.
+        if (!is_custom) {
+            nativeWidth = PreferenceConfiguration.evenSide(nativeWidth);
+            nativeHeight = PreferenceConfiguration.evenSide(nativeHeight);
+        }
+
         String newName;
 
         if (is_custom) {
