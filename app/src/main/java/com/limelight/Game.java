@@ -120,6 +120,8 @@ import android.hardware.input.InputManager;
 import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
+import android.net.wifi.ScanResult;
+import android.net.wifi.WifiInfo;
 import android.net.wifi.WifiManager;
 import android.os.Build;
 import android.os.Bundle;
@@ -903,7 +905,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             highPerfWifiLock.setReferenceCounted(false);
             highPerfWifiLock.acquire();
 
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && !breaksInLowLatencyMode(wifiMgr)) {
                 lowLatencyWifiLock = wifiMgr.createWifiLock(WifiManager.WIFI_MODE_FULL_LOW_LATENCY, "Moonlight Low Latency Lock");
                 lowLatencyWifiLock.setReferenceCounted(false);
                 lowLatencyWifiLock.acquire();
@@ -1439,6 +1441,17 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
     // vsyncs, or are dropped. Asks whether to go ahead anyway before connecting. Rates within 2%
     // of a whole number of vsyncs count as dividing it. Input-only sessions show nothing, so
     // they aren't asked.
+    /**
+     * Whether the connection breaks when the low-latency Wi-Fi mode turns on: on Wi-Fi 7 it can move the radio away from links in use
+     * (AYN Odin 2 on a multi-link network lost over half of its packets and no stream started; without the mode it lost none).
+     */
+    @SuppressLint("MissingPermission")
+    private static boolean breaksInLowLatencyMode(WifiManager wifiMgr) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return false; // Wi-Fi 7 came with Android 13
+        WifiInfo info = wifiMgr.getConnectionInfo();
+        return info != null && info.getWifiStandard() >= ScanResult.WIFI_STANDARD_11BE;
+    }
+
     private void confirmRefreshRateThenConnect(Display display, double measuredRefreshHz) {
         double refreshHz = measuredRefreshHz > 0 ? measuredRefreshHz : display.getRefreshRate();
         int streamFps = streamConfig.getRefreshRate();
