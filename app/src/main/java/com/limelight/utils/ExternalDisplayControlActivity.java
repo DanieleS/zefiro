@@ -146,6 +146,13 @@ public class ExternalDisplayControlActivity extends AppCompatActivity implements
 
     // --- Activity Lifecycle ---
 
+    /** This screen takes the controller while the stream is on another display. */
+    @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        UnbufferedInput.request(rootLayout);
+    }
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);

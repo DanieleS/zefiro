@@ -95,6 +95,7 @@ import com.limelight.utils.ServerHelper;
 import com.limelight.utils.ShortcutHelper;
 import com.limelight.utils.SpinnerDialog;
 import com.limelight.utils.UiHelper;
+import com.limelight.utils.UnbufferedInput;
 
 import android.annotation.SuppressLint;
 import android.annotation.TargetApi;
@@ -838,25 +839,7 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             ));
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            // Request unbuffered input event dispatching for all input classes we handle here.
-            // Without this, input events are buffered to be delivered in lock-step with VBlank,
-            // artificially increasing input latency while streaming.
-            streamContainer.requestUnbufferedDispatch(
-                    InputDevice.SOURCE_CLASS_BUTTON | // Keyboards
-                            InputDevice.SOURCE_CLASS_JOYSTICK | // Gamepads
-                            InputDevice.SOURCE_CLASS_POINTER | // Touchscreens and mice (w/o pointer capture)
-                            InputDevice.SOURCE_CLASS_POSITION | // Touchpads
-                            InputDevice.SOURCE_CLASS_TRACKBALL // Mice (pointer capture)
-            );
-            backgroundTouchView.requestUnbufferedDispatch(
-                    InputDevice.SOURCE_CLASS_BUTTON | // Keyboards
-                            InputDevice.SOURCE_CLASS_JOYSTICK | // Gamepads
-                            InputDevice.SOURCE_CLASS_POINTER | // Touchscreens and mice (w/o pointer capture)
-                            InputDevice.SOURCE_CLASS_POSITION | // Touchpads
-                            InputDevice.SOURCE_CLASS_TRACKBALL // Mice (pointer capture)
-            );
-        }
+        // Unbuffered input is requested in onAttachedToWindow(): before Android 14 a request made here never reaches the window.
 
         streamHud = findViewById(R.id.streamHud);
         controlsPanel = findViewById(R.id.controlsPanel);
@@ -1930,6 +1913,12 @@ public class Game extends AppCompatActivity implements SurfaceHolder.Callback,
             enterPictureInPictureMode(getPictureInPictureParams(false));
         }
         return true;
+    }
+
+    @Override
+    public void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        UnbufferedInput.request(streamContainer, findViewById(R.id.backgroundTouchView));
     }
 
     @Override
