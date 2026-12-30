@@ -191,6 +191,10 @@ public class NvHTTP {
                 .readTimeout(READ_TIMEOUT, TimeUnit.MILLISECONDS)
                 .connectTimeout(LONG_CONNECTION_TIMEOUT, TimeUnit.MILLISECONDS)
                 .proxy(Proxy.NO_PROXY)
+                // Hosts never redirect. Over plain HTTP, anyone on the network could answer with
+                // one and point this client at another server.
+                .followRedirects(false)
+                .followSslRedirects(false)
                 .build();
 
         httpClientShortConnectTimeout = httpClientLongConnectTimeout.newBuilder()
