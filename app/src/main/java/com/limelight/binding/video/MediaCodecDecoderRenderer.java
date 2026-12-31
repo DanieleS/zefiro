@@ -422,7 +422,7 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
     private final ArrayList<byte[]> spsBuffers = new ArrayList<>();
     private final ArrayList<byte[]> ppsBuffers = new ArrayList<>();
     private boolean submittedCsd;
-    private byte[] currentHdrMetadata;
+    private volatile byte[] currentHdrMetadata;
     // The host's last HDR-mode message; only read for packed full-chroma streams
     private Boolean currentHdrMode;
     // The stream was asked for as 10-bit SDR: SDR colour keys, and no HDR assumed before the PC reports
@@ -1996,7 +1996,12 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
             else {
                 // If we haven't quiesced all threads yet, wait to be signalled after recovery.
                 // The final thread to be quiesced will handle the codec recovery.
-                while (codecRecoveryType.get() != CR_RECOVERY_TYPE_NONE) {
+                //
+                // A finished recovery clears our flag, and that has to end the wait even if the type
+                // is set again. A new recovery can be requested before we wake, and waiting for it
+                // here would hang every codec thread, because our flag would never be set for it.
+                while (codecRecoveryType.get() != CR_RECOVERY_TYPE_NONE
+                        && (codecRecoveryThreadQuiescedFlags & quiescenceFlag) != 0) {
                     try {
                         LimeLog.info("Waiting to quiesce decoder threads: "+codecRecoveryThreadQuiescedFlags);
                         codecRecoveryMonitor.wait(1000);
@@ -3025,27 +3030,36 @@ public class MediaCodecDecoderRenderer extends VideoDecoderRenderer implements C
         // restarting the codec on anything earlier than that.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             if (enabled && upscaler != null) upscalingPolicy.fail(UpscalingPolicy.Reason.HDR);
-            if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
-                currentHdrMetadata = null;
-            }
-            else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
-                currentHdrMetadata = hdrMetadata;
-            }
-            else {
-                // Nothing to do
-                return;
-            }
+            // Wait out any recovery in progress. It may already have read the old metadata, and it
+            // clears the recovery type when it finishes, so a change made meanwhile would be lost.
+            synchronized (codecRecoveryMonitor) {
+                if (stopping) {
+                    // The codec threads are exiting, so a new recovery could wait forever for them
+                    return;
+                }
 
-            // If we reach this point, we need to restart the MediaCodec instance to
-            // pick up the HDR metadata change. This will happen on the next input
-            // or output buffer.
+                if (currentHdrMetadata != null && (!enabled || hdrMetadata == null)) {
+                    currentHdrMetadata = null;
+                }
+                else if (enabled && hdrMetadata != null && !Arrays.equals(currentHdrMetadata, hdrMetadata)) {
+                    currentHdrMetadata = hdrMetadata;
+                }
+                else {
+                    // Nothing to do
+                    return;
+                }
 
-            // HACK: Reset codec recovery attempt counter, since this is an expected "recovery"
-            codecRecoveryAttempts = 0;
+                // If we reach this point, we need to restart the MediaCodec instance to
+                // pick up the HDR metadata change. This will happen on the next input
+                // or output buffer.
 
-            // Promote None/Flush to Restart and leave Reset alone
-            if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
-                codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                // HACK: Reset codec recovery attempt counter, since this is an expected "recovery"
+                codecRecoveryAttempts = 0;
+
+                // Promote None/Flush to Restart and leave Reset alone
+                if (!codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_NONE, CR_RECOVERY_TYPE_RESTART)) {
+                    codecRecoveryType.compareAndSet(CR_RECOVERY_TYPE_FLUSH, CR_RECOVERY_TYPE_RESTART);
+                }
             }
         }
     }
